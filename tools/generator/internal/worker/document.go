@@ -67,7 +67,7 @@ func (r *run) documentStep() error {
 			if kind == "quiz" {
 				problems = contract.CheckQuiz(html)
 			} else {
-				problems = contract.CheckLesson(html)
+				problems = contract.CheckNewLesson(html)
 			}
 			return html, problems
 		},

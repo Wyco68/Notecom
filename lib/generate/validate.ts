@@ -20,7 +20,7 @@ const LESSON_TAGS = new Set([
 const QUIZ_TAGS = new Set([...LESSON_TAGS].filter((t) => !["h3", "figure", "img", "figcaption"].includes(t)));
 
 const FORBIDDEN_H2 = new Set(["Concept", "Exam Tips", "Remember", "Diagram", "Self Check"]);
-const CALLOUT_LABELS = ["Key Idea", "Common Mistake", "Exam Tip", "Remember"];
+const CALLOUT_LABELS = ["Key Idea", "Common Mistake", "Exam Tip", "Remember", "Answer"];
 
 const calloutText = (html: string) =>
   [...html.matchAll(/<blockquote>([\s\S]*?)<\/blockquote>/g)].map((m) =>
@@ -74,6 +74,118 @@ export function checkLesson(html: string, pictures: ReadonlySet<string> = new Se
     }
   }
   return errors;
+}
+
+// --- the lesson frame (fresh generations only) -------------------------------
+// Overview first; Summary, Key Terms, Check Yourself last; topic sections in
+// between, named by their content. Lessons saved under the old per-concept
+// scheme don't have this frame, so it is checked only on a new lesson — never
+// on a saved one that picture mode adds to.
+
+const FRAME_START = "Overview";
+const FRAME_END = ["Summary", "Key Terms", "Check Yourself"];
+const BARE_H2 = new Set([
+  "how it works", "example", "examples", "gotcha", "diagram", "exam tip", "exam tips", "remember",
+  "introduction", "conclusion", "details", "notes", "key idea", "self check",
+]);
+
+const plain = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+
+interface Section {
+  heading: string;
+  body: string;
+}
+
+/** The lesson cut at every <h2>: what precedes the first one, then each section. */
+function sections(html: string): { lead: string; list: Section[] } {
+  const parts = html.split("<h2>");
+  const list = parts.slice(1).map((part) => {
+    const close = part.indexOf("</h2>");
+    return close === -1
+      ? { heading: plain(part), body: "" }
+      : { heading: plain(part.slice(0, close)), body: part.slice(close + 5) };
+  });
+  return { lead: parts[0], list };
+}
+
+function frameIssues(html: string): string[] {
+  const errors: string[] = [];
+  const { lead, list } = sections(html);
+  const heads = list.map((s) => s.heading);
+
+  if (plain(lead.replace(/<h1[^>]*>[\s\S]*?<\/h1>/, ""))) {
+    errors.push(`content between the <h1> and Overview — the lesson starts straight with <h2>${FRAME_START}</h2>`);
+  }
+  if (heads[0] !== FRAME_START) {
+    errors.push(`the first <h2> must be "${FRAME_START}", found "${(heads[0] ?? "none").slice(0, 60)}"`);
+  }
+  const tail = heads.slice(-FRAME_END.length);
+  if (tail.join("|") !== FRAME_END.join("|")) {
+    errors.push(`the lesson must end with the <h2> sections ${FRAME_END.join(", ")}, in that order — found ${tail.map((h) => `"${h.slice(0, 40)}"`).join(", ") || "none"}`);
+  }
+  for (const name of [FRAME_START, ...FRAME_END]) {
+    const n = heads.filter((h) => h === name).length;
+    if (n > 1) errors.push(`"${name}" appears ${n} times — it is one section of the frame`);
+  }
+  const frame = new Set([FRAME_START, ...FRAME_END]);
+  const topics = list.filter((s) => !frame.has(s.heading));
+  if (!topics.length) errors.push("no topic section between Overview and Summary");
+  for (const { heading } of topics) {
+    if (/^concept\b/i.test(heading)) {
+      errors.push(`"${heading.slice(0, 60)}": name the topic by what it is about, with no "Concept" label`);
+    } else if (BARE_H2.has(heading.toLowerCase())) {
+      errors.push(`"${heading}" is a bare label, not a topic — name the section by what it is about`);
+    }
+  }
+
+  // The old skeleton, under new headings: one part name in every section.
+  const parts = new Map<string, number>();
+  for (const m of html.matchAll(/<h3>([\s\S]*?)<\/h3>/g)) {
+    const key = plain(m[1]).toLowerCase();
+    parts.set(key, (parts.get(key) ?? 0) + 1);
+  }
+  for (const [part, n] of parts) {
+    if (n >= 3) {
+      errors.push(`the part heading "${part.slice(0, 60)}" repeats ${n} times — name each part by its own content instead of repeating one skeleton`);
+    }
+  }
+
+  for (const { heading, body } of list) {
+    const labels = calloutText(body).map((t) => CALLOUT_LABELS.find((l) => t.startsWith(`${l}:`)) ?? "");
+    if (heading === "Check Yourself") {
+      const answers = labels.filter((l) => l === "Answer").length;
+      if (labels.length !== answers) errors.push(`Check Yourself holds only questions and their Answer: callouts`);
+      if (answers < 4) errors.push(`Check Yourself has ${answers} answered question(s) — four to six, each a <p> then an Answer: callout`);
+      continue;
+    }
+    if (labels.includes("Answer")) {
+      errors.push(`"${heading.slice(0, 60)}": an Answer: callout belongs only in Check Yourself`);
+    }
+    for (const label of CALLOUT_LABELS) {
+      const n = labels.filter((l) => l === label).length;
+      if (label !== "Answer" && n > 1) {
+        errors.push(`"${heading.slice(0, 60)}": ${n} ${label}: callouts — at most one of each kind per section`);
+      }
+    }
+    if (heading === "Summary") {
+      const lines = (body.match(/<li>/g) ?? []).length;
+      if (lines < topics.length) {
+        errors.push(`Summary has ${lines} line(s) for ${topics.length} topic sections — one <li> per topic`);
+      }
+    }
+    if (heading === "Key Terms" && !body.includes("<table>")) {
+      errors.push("Key Terms needs a <table> with a Term | Meaning header and one row per term");
+    }
+  }
+  return errors;
+}
+
+/**
+ * A lesson a run just wrote: the whole contract, frame included. `checkLesson`
+ * alone is what a saved lesson must still pass.
+ */
+export function checkNewLesson(html: string, pictures: ReadonlySet<string> = new Set()): string[] {
+  return [...checkLesson(html, pictures), ...frameIssues(html)];
 }
 
 const FIGURE = /<figure>\s*<img\s[^>]*>\s*<figcaption>[^<]*(?:<(?:strong|em|code)>[^<]*<\/(?:strong|em|code)>[^<]*)*<\/figcaption>\s*<\/figure>/g;
