@@ -7,6 +7,7 @@ import PanelHeader from "@/components/layout/PanelHeader";
 import { SkeletonPanel } from "@/components/layout/Skeleton";
 import { useToast } from "@/components/toast/ToastProvider";
 import { AVATAR_ACCEPT, AVATAR_MAX_BYTES } from "@/lib/collab/avatar";
+import PlanSection from "./PlanSection";
 
 // Account settings. Profile and tags are editable here; email and password are
 // not — those go through the existing /auth flow, which already enforces the
@@ -193,6 +194,10 @@ export default function AccountPanel({
         >
           Save
         </button>
+      </Section>
+
+      <Section title="Plan" index={1}>
+        <PlanSection />
       </Section>
 
       <Section title="Email and password" index={1}>

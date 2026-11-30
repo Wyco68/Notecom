@@ -11,6 +11,7 @@ import StarIcon from "../icons/StarIcon";
 import ChevronIcon from "../icons/ChevronIcon";
 import SheetIcon from "../icons/SheetIcon";
 import ShareIcon from "../icons/ShareIcon";
+import FolderMoveIcon from "../icons/FolderMoveIcon";
 import { useToast } from "../toast/ToastProvider";
 
 // Collaboration entry point is only meaningful when the app is configured for
@@ -47,6 +48,7 @@ export default function FileTreeNode({
   onToggleFavorite,
   onChanged,
   onManage,
+  onOrganize,
 }: {
   folder: Folder;
   /** This folder's documents, or undefined while they haven't been fetched. */
@@ -61,6 +63,9 @@ export default function FileTreeNode({
   onChanged: () => void;
   /** Show the sharing console in place. Absent → navigate to its own page. */
   onManage?: (slug: string) => void;
+  /** Put this folder in a group or hide it, for this reader only. Absent when
+   *  there are no accounts to keep the arrangement in. */
+  onOrganize?: (folder: Folder) => void;
 }) {
   // Folders start collapsed so a vault with many files reads as a tidy index
   // — click a folder to reveal its files.
@@ -196,6 +201,19 @@ export default function FileTreeNode({
               <ShareIcon className="h-3.5 w-3.5" />
             </a>
           ))}
+        {onOrganize && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onOrganize(folder);
+            }}
+            title="Group or hide"
+            aria-label={`Group or hide ${folder.displayName}`}
+            className="ui-icon-btn ui-reveal mr-1 h-5 w-5"
+          >
+            <FolderMoveIcon className="h-3.5 w-3.5" />
+          </button>
+        )}
         <button
           onClick={(e) => {
             e.stopPropagation();

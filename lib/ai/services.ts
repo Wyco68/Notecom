@@ -1,7 +1,8 @@
-// The AI services a reader can generate with from the web, by their own API
-// key: saved encrypted on the server (lib/ai/vault.ts) and used only there,
-// by job steps (lib/jobs). Each adapter's host is fixed, so the server can
-// only ever send a key to its own service.
+// The AI services the chat adapters (lib/ai/chat.ts) can call. Web jobs run on
+// the owner's Anthropic key and the reader's plan (lib/billing/house.ts);
+// readers no longer bring keys of their own. A job row still records its
+// service, and each adapter's host is fixed, so a key only ever goes to its
+// own service.
 
 export type WebService = "anthropic" | "openai" | "gemini" | "openrouter";
 

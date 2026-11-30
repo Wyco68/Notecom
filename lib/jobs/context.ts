@@ -1,12 +1,12 @@
-// What a job step works with: the row's state and log in memory, the
-// reader's decrypted key, and one way to ask the AI service. Progress goes
+// What a job step works with: the row's state and log in memory, the owner's
+// key (lib/billing/house.ts — the reader pays through their plan), and one way
+// to ask the AI service. Progress goes
 // back to the row after every step and, while a call streams, every few
 // seconds — which is also the lease's heartbeat.
 
 import { chat, AiError, type Turn } from "@/lib/ai/chat";
-import { WEB_SERVICES } from "@/lib/ai/services";
-import { useKey, VaultError } from "@/lib/ai/vault";
-import { writeProgress, type JobRow, type JobStatus } from "./queue";
+import { HOUSE_LABEL, houseKey } from "@/lib/billing/house";
+import { countAiCall, writeProgress, type JobRow, type JobStatus } from "./queue";
 
 export const LEASE_SECONDS = 90;
 const HEARTBEAT_MS = 15_000;
@@ -27,7 +27,7 @@ export class JobContext {
 
   constructor(job: JobRow) {
     this.job = job;
-    this.label = WEB_SERVICES[job.service].label;
+    this.label = HOUSE_LABEL;
     this.log = [...job.log];
     this.state = { ...job.state };
     this.result = job.result;
@@ -76,21 +76,19 @@ export class JobContext {
   }
 
   /**
-   * One AI call with the reader's key, streamed, with a heartbeat while it
-   * runs. `keep` is given the reply so far just before each heartbeat saves
+   * One AI call on the owner's key, streamed, with a heartbeat while it runs.
+   * Counted against the job first: a job past its ceiling of calls stops
+   * here. `keep` is given the reply so far just before each heartbeat saves
    * the state, so a worker stopped mid-reply can leave it for the next one to
    * continue from (lib/jobs/converse.ts).
    */
   async ask(system: string, turns: Turn[], keep?: (sofar: string) => void) {
     if (!this.key) {
-      let saved;
-      try {
-        saved = await useKey(this.job.owner_id, this.job.service);
-      } catch (err) {
-        throw new AiError("auth", err instanceof VaultError ? err.message : "the saved key can't be read");
-      }
-      if (!saved) throw new AiError("auth", `no ${this.label} key is saved — add it in the Generate dialog`);
-      this.key = saved.key;
+      this.key = houseKey();
+      if (!this.key) throw new AiError("auth", "generation isn't set up on this server");
+    }
+    if (!(await countAiCall(this.job))) {
+      throw new AiError("rate", "this run has used all the AI calls one generation may make");
     }
     const before = { ...this.tokens };
     let sofar = "";
@@ -130,9 +128,9 @@ export function explain(err: unknown, label: string): string {
   const detail = err.message ? ` (${err.message})` : "";
   switch (err.kind) {
     case "auth":
-      return `${label} didn't accept the key${detail}. Check it in the Generate dialog.`;
+      return `${label} couldn't start the AI service${detail}. Try again later.`;
     case "rate":
-      return `${label} says the rate limit or quota is used up. Wait a bit, then try again.${detail}`;
+      return `${label} is busy or this run hit its limit${detail}. Wait a bit, then try again.`;
     case "bad-request":
       return `${label} refused the request${detail}.`;
     case "refused":

@@ -1,36 +1,45 @@
 "use client";
 
+import { useState } from "react";
 import type { Folder, FolderDocs, LessonRef } from "@/lib/vault/types";
+import type { SidebarGroup, SidebarPrefs } from "@/lib/vault/sidebar";
 import FileTreeNode from "./FileTreeNode";
-import TagGroup from "./TagGroup";
+import FolderGroup from "./FolderGroup";
 import { SkeletonRows } from "../layout/Skeleton";
+import ConfirmModal from "../modals/ConfirmModal";
+import RenameModal from "../modals/RenameModal";
+import OrganizeFolderModal from "../modals/OrganizeFolderModal";
+import EditIcon from "../icons/EditIcon";
+import TrashIcon from "../icons/TrashIcon";
+import { useToast } from "../toast/ToastProvider";
 
-// The tree itself comes from Supabase (/api/tree) and knows nothing about
-// tags — tags are collaboration state and live in Supabase. AppShell fetches
-// them separately and passes them in here as a slug→tags map, so this stays a
-// flat list on a purely-local install and groups only when there is something
-// to group by.
+// The folder list, arranged the way this reader keeps it (lib/vault/sidebar.ts):
+// their groups first, then the folders in no group, then Hidden — closed by
+// default, so a hidden folder is out of the way but never out of reach. With
+// no groups and nothing hidden it is the plain list it always was.
 
-const UNTAGGED = "Untagged";
+const NO_PREFS: SidebarPrefs = { groups: [], folders: {} };
 
 export default function FileTree({
   folders,
   docs,
   selected,
-  tagsByFolder,
+  sidebar,
   favorites,
   onSelect,
   onOpen,
   onToggleFavorite,
   onChanged,
+  onSidebarChanged,
   onManage,
 }: {
   folders: Folder[] | null;
   /** folder name → its documents, for folders that have been fetched. */
   docs: Record<string, FolderDocs>;
   selected: LessonRef | null;
-  /** folder slug → its tag slugs. Empty/absent means "don't group". */
-  tagsByFolder?: Record<string, string[]>;
+  /** The reader's groups and where each folder sits; null while loading or
+   *  when there are no accounts on this server (then: a plain list). */
+  sidebar: SidebarPrefs | null;
   /** Keys of starred files, as `kind:folder:id`. */
   favorites: Set<string>;
   onSelect: (ref: LessonRef) => void;
@@ -38,9 +47,17 @@ export default function FileTree({
   onOpen: (name: string) => void;
   onToggleFavorite: (ref: LessonRef, title: string) => void;
   onChanged: () => void;
+  /** A group or a folder's place changed — re-read the arrangement. */
+  onSidebarChanged: () => void;
   /** Show a folder's sharing console in place. Absent → navigate to its page. */
   onManage?: (slug: string) => void;
 }) {
+  const [organizing, setOrganizing] = useState<Folder | null>(null);
+  const [renaming, setRenaming] = useState<SidebarGroup | null>(null);
+  const [deleting, setDeleting] = useState<SidebarGroup | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+
   if (!folders) {
     return <SkeletonRows rows={6} />;
   }
@@ -48,6 +65,10 @@ export default function FileTree({
   if (folders.length === 0) {
     return <p className="px-2 py-1 text-sm text-muted">No folders yet.</p>;
   }
+
+  const prefs = sidebar ?? NO_PREFS;
+  const placeOf = (f: Folder) => prefs.folders[f.name] ?? { group: null, hidden: false };
+  const knownGroup = new Set(prefs.groups.map((g) => g.id));
 
   // Wrapped so the top-level folders can stagger in as the tree arrives. The
   // delay is capped: past the first handful the wait would cost readability
@@ -68,40 +89,120 @@ export default function FileTree({
         onToggleFavorite={onToggleFavorite}
         onChanged={onChanged}
         onManage={onManage}
+        onOrganize={sidebar ? setOrganizing : undefined}
       />
     </div>
   );
 
-  // A folder carrying several tags appears under each of them: the sidebar is
-  // a set of views onto the same folders, not a filesystem where a folder has
-  // one home.
-  const groups = new Map<string, Folder[]>();
+  const hidden: Folder[] = [];
+  const loose: Folder[] = [];
+  const grouped = new Map<string, Folder[]>(prefs.groups.map((g) => [g.id, []]));
   for (const folder of folders) {
-    const tags = tagsByFolder?.[folder.name] ?? [];
-    for (const tag of tags.length ? tags : [UNTAGGED]) {
-      const list = groups.get(tag);
-      if (list) list.push(folder);
-      else groups.set(tag, [folder]);
+    const place = placeOf(folder);
+    if (place.hidden) hidden.push(folder);
+    else if (place.group && knownGroup.has(place.group)) grouped.get(place.group)!.push(folder);
+    else loose.push(folder);
+  }
+
+  async function confirmRenameGroup(name: string) {
+    const group = renaming!;
+    const res = await fetch(`/api/sidebar/groups/${group.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error ?? "couldn't rename the group");
+    setRenaming(null);
+    onSidebarChanged();
+  }
+
+  async function confirmDeleteGroup() {
+    const group = deleting!;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/sidebar/groups/${group.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "couldn't delete the group");
+      toast.success(`Deleted group "${group.name}". Its folders are back in the main list.`);
+      setDeleting(null);
+      onSidebarChanged();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
     }
   }
 
-  // Nothing is tagged (or collaboration is off): keep the original flat tree
-  // rather than burying every folder under one "Untagged" heading.
-  const onlyUntagged = groups.size === 1 && groups.has(UNTAGGED);
-  if (onlyUntagged) return <div>{folders.map(node)}</div>;
-
-  // Untagged sorts last; everything else alphabetically.
-  const ordered = [...groups.entries()].sort(([a], [b]) =>
-    a === UNTAGGED ? 1 : b === UNTAGGED ? -1 : a.localeCompare(b)
+  const groupActions = (group: SidebarGroup) => (
+    <>
+      <button
+        onClick={() => setRenaming(group)}
+        title="Rename group"
+        aria-label={`Rename group ${group.name}`}
+        className="ui-icon-btn ui-reveal mr-1 h-5 w-5"
+      >
+        <EditIcon className="h-3.5 w-3.5" />
+      </button>
+      <button
+        onClick={() => setDeleting(group)}
+        title="Delete group"
+        aria-label={`Delete group ${group.name}`}
+        className="ui-icon-btn ui-icon-btn-danger ui-reveal mr-1 h-5 w-5"
+      >
+        <TrashIcon className="h-3.5 w-3.5" />
+      </button>
+    </>
   );
 
   return (
     <div>
-      {ordered.map(([tag, list]) => (
-        <TagGroup key={tag} tag={tag} count={list.length}>
-          {list.map(node)}
-        </TagGroup>
-      ))}
+      {prefs.groups.map((group) => {
+        const list = grouped.get(group.id) ?? [];
+        return (
+          <FolderGroup key={group.id} id={group.id} label={group.name} count={list.length} actions={groupActions(group)}>
+            {list.length ? list.map(node) : <p className="py-1 pl-7 text-xs text-muted">No folders in this group.</p>}
+          </FolderGroup>
+        );
+      })}
+      {loose.map((folder, i) => node(folder, i + prefs.groups.length))}
+      {hidden.length > 0 && (
+        <FolderGroup id="hidden" label="Hidden" count={hidden.length} defaultOpen={false}>
+          {hidden.map(node)}
+        </FolderGroup>
+      )}
+
+      {organizing && (
+        <OrganizeFolderModal
+          folder={organizing}
+          groups={prefs.groups}
+          current={placeOf(organizing)}
+          onCancel={() => setOrganizing(null)}
+          onDone={() => {
+            setOrganizing(null);
+            onSidebarChanged();
+          }}
+        />
+      )}
+      {renaming && (
+        <RenameModal
+          title="Rename group"
+          label="Group name"
+          initialValue={renaming.name}
+          onRename={confirmRenameGroup}
+          onCancel={() => setRenaming(null)}
+        />
+      )}
+      {deleting && (
+        <ConfirmModal
+          title="Delete group"
+          message={`Delete the group "${deleting.name}"? Its folders move back to the main list. No folder or note is deleted.`}
+          confirmLabel="Delete group"
+          busy={busy}
+          onConfirm={confirmDeleteGroup}
+          onCancel={() => setDeleting(null)}
+        />
+      )}
     </div>
   );
 }

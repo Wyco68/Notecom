@@ -6,6 +6,7 @@ export default function ConfirmModal({
   title,
   message,
   confirmLabel = "Delete",
+  busyLabel = "Deleting...",
   busy,
   onConfirm,
   onCancel,
@@ -13,6 +14,8 @@ export default function ConfirmModal({
   title: string;
   message: string;
   confirmLabel?: string;
+  /** what the confirm button says while the action runs */
+  busyLabel?: string;
   busy?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -29,7 +32,7 @@ export default function ConfirmModal({
           disabled={busy}
           className="ui-btn ui-btn-sm ui-btn-danger"
         >
-          {busy ? "Deleting..." : confirmLabel}
+          {busy ? busyLabel : confirmLabel}
         </button>
       </div>
     </Modal>

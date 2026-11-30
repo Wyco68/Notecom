@@ -20,15 +20,16 @@ app:
 - **Generating** — occasionally. They drop in a lecture PDF or slide deck and
   get a note or quiz back, written either by their own Claude Code CLI (their
   Claude subscription, on a machine that has it signed in) or, anywhere
-  including the hosted web app, by a web service they pay per use (Claude,
-  OpenAI or Gemini API) or OpenRouter, with their own key — saved once,
-  encrypted, never shown back. A web run keeps going if they close the tab.
+  including the hosted web app, by Notecom on their plan — a number of
+  generations a month, paid to the app's owner by card or by hand. A web run
+  keeps going if they close the tab.
 
 A third, lighter context: **the social layer**. Each person has a profile;
 Home is a feed of what they can already read — new notes in their folders, and
 public folders published by people they follow. Folders stay the unit of
-sharing: ask to join, accept an invitation, or start in the featured courses a
-new account is onboarded into. Reading a folder always takes membership; the
+sharing: open a friend's invite link (signing up first if they have no
+account), ask to join, accept an invitation, or start in the featured courses
+a new account is onboarded into. Reading a folder always takes membership; the
 social layer adds ways to *find* things, never ways around that.
 
 ## Product Purpose

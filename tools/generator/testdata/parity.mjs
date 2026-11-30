@@ -1,9 +1,10 @@
 // Produces parity.json: what the app's own TypeScript says about a set of
 // lessons, quizzes and replies — the contract check, the extracted HTML and
 // title, the search chunks, the document slug — plus a key encrypted the way
-// lib/ai/vault.ts does. The Go tests (internal/contract, internal/search,
-// internal/vault) replay it, so the two implementations can't drift apart
-// unnoticed.
+// the app's key vault did before plans (migration 0039; the Go generator
+// still reads that format without ANTHROPIC_API_KEY). The Go tests
+// (internal/contract, internal/search, internal/vault) replay it, so the two
+// implementations can't drift apart unnoticed.
 //
 //   node tools/generator/testdata/parity.mjs
 //
@@ -128,7 +129,7 @@ for (const title of ["Routing Basics & Tables", "  --Hello, World!--  ", "กา
   out.slugs.push({ title, slug: slugify(title).toLowerCase() });
 }
 
-// lib/ai/vault.ts's encryptKey, with a fixed secret and IV.
+// The pre-0039 vault's encryptKey, with a fixed secret and IV.
 const secret = Buffer.alloc(32, 7);
 const key = Buffer.from(hkdfSync("sha256", secret, Buffer.alloc(0), "notecom ai keys v1", 32));
 const iv = Buffer.alloc(12, 3);

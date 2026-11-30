@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import InviteLink from "./InviteLink";
 import ConfirmModal from "@/components/modals/ConfirmModal";
 import MemberRow from "@/components/collab/MemberRow";
 import TagChip from "@/components/collab/TagChip";
@@ -186,9 +187,9 @@ export default function FolderManagePanel({
   // enforces — offering anyone else would just produce a refusal.
   const transferable = members.filter((m) => m.role !== "owner");
 
-  // The console is a title plus five cards; the skeleton is the same shape at
+  // The console is a title plus six cards; the skeleton is the same shape at
   // the same width, so nothing shifts when the folder arrives.
-  if (loading) return <SkeletonPanel cards={5} maxWidth="max-w-3xl" />;
+  if (loading) return <SkeletonPanel cards={6} maxWidth="max-w-3xl" />;
 
   if (needsAuth) {
     return (
@@ -355,8 +356,16 @@ export default function FolderManagePanel({
       </Section>
 
       {canManage && (
-        <Section title="Invite someone" index={2}>
-          <p className="mb-3 text-xs text-muted">Only people who follow you can be invited.</p>
+        <Section title="Invite link" index={2}>
+          <InviteLink base={base} />
+        </Section>
+      )}
+
+      {canManage && (
+        <Section title="Invite a follower" index={2}>
+          <p className="mb-3 text-xs text-muted">
+            People who follow you, by name. Anyone who joins with your link follows you too.
+          </p>
           <input
             value={followerQuery}
             onChange={(e) => setFollowerQuery(e.target.value)}

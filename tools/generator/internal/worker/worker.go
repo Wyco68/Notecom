@@ -47,8 +47,12 @@ type Msg interface {
 type ChatFunc func(ctx context.Context, req ai.Request) (*ai.Result, error)
 
 type Worker struct {
-	Store       *store.Store
-	Consumer    jetstream.Consumer
+	Store    *store.Store
+	Consumer jetstream.Consumer
+	// HouseKey is the owner's Anthropic API key: every job runs on it, and the
+	// reader pays through their plan (migration 0039). When it is empty the
+	// job owner's own saved key is used, through Vault — the pre-0039 model.
+	HouseKey    string
 	Vault       *vault.Vault
 	Uploads     *uploads.Reader
 	Prompts     *prompt.Builder
