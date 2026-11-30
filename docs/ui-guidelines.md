@@ -365,10 +365,12 @@ intercepted for richer rendering:
 
 The reader is not Tailwind Typography. `LessonViewer` centres one 44rem
 column and `HtmlRenderer` wraps the document in `.lesson` (sizes, lists,
-tables, code) in `globals.css`. Overview, Summary and every `Concept: …`
-heading are major sections; a Concept drops the word "Concept" on screen (kept
-in the DOM, visually hidden, so search hits still match it). The repeated
-sub-headings (How it Works, Example, Gotcha) are bold body-size. A callout is a
+tables, code) in `globals.css`. Every `h2` is a major section (Overview, each
+topic, Summary, Key Terms, Check Yourself); `h3` parts are bold body-size.
+Lessons saved under the old per-concept scheme keep working: their
+`Concept: …` heading drops the word "Concept" on screen (kept in the DOM,
+visually hidden, so search hits still match it), and their repeated
+sub-headings (How it Works, Example, Gotcha) stay bold body-size. A callout is a
 faint wash in its kind's colour with a small label above the text — no side
 stripe. Diagrams
 and visualizations sit in a hairline frame with an uppercase label title; Mermaid's

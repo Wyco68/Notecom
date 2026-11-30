@@ -25,6 +25,7 @@ type Case struct {
 	Name        string   `json:"name"`
 	Input       string   `json:"input"`
 	CheckLesson []string `json:"checkLesson"`
+	CheckNew    []string `json:"checkNewLesson"`
 	CheckQuiz   []string `json:"checkQuiz"`
 	ExtractHTML *string  `json:"extractHtml"`
 	TitleOf     string   `json:"titleOf"`

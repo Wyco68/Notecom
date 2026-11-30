@@ -343,7 +343,8 @@ body {
   scroll-margin-top: 4rem;
 }
 
-/* A major section: Overview, Summary, and every "Concept:". */
+/* A major section: every topic, and the frame (Overview, Summary, Key Terms,
+   Check Yourself). */
 .lesson h2.lesson-major {
   margin-top: 3rem;
   font-size: 1.375rem;
@@ -355,7 +356,8 @@ body {
   margin-top: 0;
 }
 
-/* The repeated sub-sections inside a concept: How it Works, Example. */
+/* A part inside a topic (h3), and the repeated sub-sections of a lesson saved
+   under the old per-concept scheme (How it Works, Example, Gotcha). */
 .lesson h2:not(.lesson-major),
 .lesson h3 {
   margin-top: 1.75rem;

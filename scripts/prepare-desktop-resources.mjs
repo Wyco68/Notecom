@@ -36,9 +36,6 @@ const CLAUDE_PROJECT_FILES = [
   "docs/teaching-guidelines.md",
   "docs/html-output-contract.md",
   "docs/lesson-template.md",
-  // docs/lesson-template.md is only a pointer — the worked skeleton it
-  // sends /lect to lives here.
-  "_templates/lesson-template.md",
   "docs/quiz-guidelines.md",
   ".claude/commands/sheet.md",
   "docs/cheatsheet-guidelines.md",

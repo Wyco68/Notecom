@@ -29,7 +29,7 @@ var quizTags = func() map[string]bool {
 
 var forbiddenH2 = set("Concept", "Exam Tips", "Remember", "Diagram", "Self Check")
 
-var calloutLabels = []string{"Key Idea", "Common Mistake", "Exam Tip", "Remember"}
+var calloutLabels = []string{"Key Idea", "Common Mistake", "Exam Tip", "Remember", "Answer"}
 
 // MediaSrc is the one shape a stored picture's address takes
 // (lib/vault/media-src.ts).
@@ -140,6 +140,184 @@ func CheckLesson(html string) []string {
 		}
 	}
 	return errs
+}
+
+// The lesson frame, checked on a fresh generation only (checkNewLesson in
+// lib/generate/validate.ts): Overview first; Summary, Key Terms, Check
+// Yourself last; topic sections in between, named by their content.
+
+const frameStart = "Overview"
+
+var (
+	frameEnd = []string{"Summary", "Key Terms", "Check Yourself"}
+	bareH2   = set("how it works", "example", "examples", "gotcha", "diagram", "exam tip", "exam tips", "remember",
+		"introduction", "conclusion", "details", "notes", "key idea", "self check")
+	// JavaScript's \s, which RE2's does not match in full.
+	jsSpaceRE    = regexp.MustCompile(`[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]+`)
+	h1BlockRE    = regexp.MustCompile(`(?s)<h1[^>]*>.*?</h1>`)
+	conceptRE    = regexp.MustCompile(`(?i)^concept\b`)
+	h3TextRE     = regexp.MustCompile(`(?s)<h3>(.*?)</h3>`)
+	jsTrimSpaces = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+func plain(html string) string {
+	return strings.Trim(jsSpaceRE.ReplaceAllString(anyTagRE.ReplaceAllString(html, ""), " "), jsTrimSpaces)
+}
+
+type section struct{ heading, body string }
+
+func sections(html string) (string, []section) {
+	parts := strings.Split(html, "<h2>")
+	list := make([]section, 0, len(parts)-1)
+	for _, part := range parts[1:] {
+		if i := strings.Index(part, "</h2>"); i == -1 {
+			list = append(list, section{heading: plain(part)})
+		} else {
+			list = append(list, section{heading: plain(part[:i]), body: part[i+5:]})
+		}
+	}
+	return parts[0], list
+}
+
+func calloutLabel(text string) string {
+	for _, l := range calloutLabels {
+		if strings.HasPrefix(text, l+":") {
+			return l
+		}
+	}
+	return ""
+}
+
+func frameIssues(html string) []string {
+	var errs []string
+	lead, list := sections(html)
+	heads := make([]string, len(list))
+	for i, s := range list {
+		heads[i] = s.heading
+	}
+
+	if loc := h1BlockRE.FindStringIndex(lead); loc != nil {
+		lead = lead[:loc[0]] + lead[loc[1]:]
+	}
+	if plain(lead) != "" {
+		errs = append(errs, fmt.Sprintf("content between the <h1> and Overview — the lesson starts straight with <h2>%s</h2>", frameStart))
+	}
+	first := "none"
+	if len(heads) > 0 {
+		first = heads[0]
+	}
+	if first != frameStart || len(heads) == 0 {
+		errs = append(errs, fmt.Sprintf(`the first <h2> must be "%s", found "%s"`, frameStart, cut(first, 60)))
+	}
+	tail := heads
+	if len(tail) > len(frameEnd) {
+		tail = tail[len(tail)-len(frameEnd):]
+	}
+	if strings.Join(tail, "|") != strings.Join(frameEnd, "|") {
+		quoted := make([]string, len(tail))
+		for i, h := range tail {
+			quoted[i] = `"` + cut(h, 40) + `"`
+		}
+		found := strings.Join(quoted, ", ")
+		if found == "" {
+			found = "none"
+		}
+		errs = append(errs, fmt.Sprintf("the lesson must end with the <h2> sections %s, in that order — found %s", strings.Join(frameEnd, ", "), found))
+	}
+	frame := set(append([]string{frameStart}, frameEnd...)...)
+	for _, name := range append([]string{frameStart}, frameEnd...) {
+		n := 0
+		for _, h := range heads {
+			if h == name {
+				n++
+			}
+		}
+		if n > 1 {
+			errs = append(errs, fmt.Sprintf(`"%s" appears %d times — it is one section of the frame`, name, n))
+		}
+	}
+	topics := 0
+	for _, s := range list {
+		if frame[s.heading] {
+			continue
+		}
+		topics++
+		if conceptRE.MatchString(s.heading) {
+			errs = append(errs, fmt.Sprintf(`"%s": name the topic by what it is about, with no "Concept" label`, cut(s.heading, 60)))
+		} else if bareH2[strings.ToLower(s.heading)] {
+			errs = append(errs, fmt.Sprintf(`"%s" is a bare label, not a topic — name the section by what it is about`, s.heading))
+		}
+	}
+	if topics == 0 {
+		// Reported before the per-topic checks in the TypeScript, which can't
+		// fire when there are none — so the order of messages still agrees.
+		errs = append(errs, "no topic section between Overview and Summary")
+	}
+
+	// The old skeleton, under new headings: one part name in every section.
+	var order []string
+	counts := map[string]int{}
+	for _, m := range h3TextRE.FindAllStringSubmatch(html, -1) {
+		key := strings.ToLower(plain(m[1]))
+		if _, ok := counts[key]; !ok {
+			order = append(order, key)
+		}
+		counts[key]++
+	}
+	for _, part := range order {
+		if n := counts[part]; n >= 3 {
+			errs = append(errs, fmt.Sprintf(`the part heading "%s" repeats %d times — name each part by its own content instead of repeating one skeleton`, cut(part, 60), n))
+		}
+	}
+
+	for _, s := range list {
+		var labels []string
+		for _, t := range calloutText(s.body) {
+			labels = append(labels, calloutLabel(t))
+		}
+		count := func(label string) int {
+			n := 0
+			for _, l := range labels {
+				if l == label {
+					n++
+				}
+			}
+			return n
+		}
+		if s.heading == "Check Yourself" {
+			answers := count("Answer")
+			if len(labels) != answers {
+				errs = append(errs, "Check Yourself holds only questions and their Answer: callouts")
+			}
+			if answers < 4 {
+				errs = append(errs, fmt.Sprintf("Check Yourself has %d answered question(s) — four to six, each a <p> then an Answer: callout", answers))
+			}
+			continue
+		}
+		if count("Answer") > 0 {
+			errs = append(errs, fmt.Sprintf(`"%s": an Answer: callout belongs only in Check Yourself`, cut(s.heading, 60)))
+		}
+		for _, label := range calloutLabels {
+			if n := count(label); label != "Answer" && n > 1 {
+				errs = append(errs, fmt.Sprintf(`"%s": %d %s: callouts — at most one of each kind per section`, cut(s.heading, 60), n, label))
+			}
+		}
+		if s.heading == "Summary" {
+			if lines := strings.Count(s.body, "<li>"); lines < topics {
+				errs = append(errs, fmt.Sprintf("Summary has %d line(s) for %d topic sections — one <li> per topic", lines, topics))
+			}
+		}
+		if s.heading == "Key Terms" && !strings.Contains(s.body, "<table>") {
+			errs = append(errs, "Key Terms needs a <table> with a Term | Meaning header and one row per term")
+		}
+	}
+	return errs
+}
+
+// CheckNewLesson is the whole contract for a lesson a run just wrote, frame
+// included; CheckLesson alone is what a saved lesson must still pass.
+func CheckNewLesson(html string) []string {
+	return append(CheckLesson(html), frameIssues(html)...)
 }
 
 func figureIssues(html string) []string {

@@ -86,7 +86,7 @@ lesson in tokens for a few pictures.
    ```
    - `after`: a sentence copied exactly from the lesson; the picture goes
      right after the paragraph, list or table that holds it. Pick the
-     sentence the picture illustrates, inside the right concept.
+     sentence the picture illustrates, inside the right topic.
    - Use `"replaces"` instead of `after` when the lesson has a sentence the
      picture makes obsolete ("those slides contain only pictures", "shown
      only as a picture"): that whole sentence is taken out and the picture

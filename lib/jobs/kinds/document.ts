@@ -1,6 +1,6 @@
 // A lesson or quiz from one upload, written by a web service.
 
-import { checkLesson, checkQuiz, extractHtml, titleOf } from "@/lib/generate/validate";
+import { checkNewLesson, checkQuiz, extractHtml, titleOf } from "@/lib/generate/validate";
 import { saveGenerated } from "@/lib/generate/save";
 import { systemPrompt } from "@/lib/generate/template";
 import { sourceParts, SourceError } from "@/lib/ai/source";
@@ -48,7 +48,7 @@ export async function documentStep(ctx: JobContext): Promise<void> {
     check: (reply) => {
       const html = extractHtml(reply);
       if (!html) return { problems: [`no ${noun} came back — reply with the complete HTML, starting at the <h1>`] };
-      const problems = kind === "quiz" ? checkQuiz(html) : checkLesson(html);
+      const problems = kind === "quiz" ? checkQuiz(html) : checkNewLesson(html);
       return problems.length ? { problems } : { ok: html };
     },
     fix: (problems) =>

@@ -302,11 +302,25 @@ func (e *env) start(chat worker.ChatFunc) *generator {
 func (g *generator) stop() { g.cancel(); <-g.done }
 
 const goodLesson = `<h1>Routing Basics</h1>
+<h2>Overview</h2>
 <p>A <strong>router</strong> forwards packets.</p>
-<h2>Concept: Routing Table</h2>
+<h2>Routing Table</h2>
 <p>Each entry maps a <code>prefix</code> to a next hop.</p>
 <blockquote>Key Idea: the most specific route wins.</blockquote>
-<h3>How it Works</h3><p>Longest prefix match.</p>`
+<h3>Longest Prefix Match</h3><p>Longest prefix match.</p>
+<h2>Summary</h2>
+<ul><li><strong>Routing table:</strong> prefix to next hop.</li></ul>
+<h2>Key Terms</h2>
+<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody><tr><td>Router</td><td>Forwards packets</td></tr></tbody></table>
+<h2>Check Yourself</h2>
+<p><strong>Q1.</strong> What does a router do?</p>
+<blockquote>Answer: forwards packets.</blockquote>
+<p><strong>Q2.</strong> Which route wins?</p>
+<blockquote>Answer: the longest prefix.</blockquote>
+<p><strong>Q3.</strong> What does an entry map?</p>
+<blockquote>Answer: a prefix to a next hop.</blockquote>
+<p><strong>Q4.</strong> Why prefer the longest match?</p>
+<blockquote>Answer: it is the most specific.</blockquote>`
 
 func pdf() []byte { return []byte("%PDF-1.7\n% test source\n") }
 
@@ -373,7 +387,7 @@ func TestLessonEndToEnd(t *testing.T) {
 	must(t, e.admin.QueryRow(context.Background(),
 		`select count(*), max(doc_key), max(html) from public.notes_documents where folder_id = $1 and kind = 'lesson'`, folderF).Scan(&docs, &key, &html))
 	must(t, e.admin.QueryRow(context.Background(), `select count(*) from public.notes_doc_chunks where folder_id = $1`, folderF).Scan(&chunks))
-	if docs != 1 || key != "01-routing-basics" || html != goodLesson || chunks != 3 {
+	if docs != 1 || key != "01-routing-basics" || html != goodLesson || chunks != 6 {
 		t.Fatalf("docs=%d key=%s chunks=%d html=%q", docs, key, chunks, html)
 	}
 	var unpublished int

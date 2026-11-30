@@ -14,6 +14,9 @@ func TestParityWithTypeScript(t *testing.T) {
 			if got := CheckLesson(c.Input); !slices.Equal(got, nonNil(c.CheckLesson)) {
 				t.Errorf("CheckLesson\n got %q\nwant %q", got, c.CheckLesson)
 			}
+			if got := CheckNewLesson(c.Input); !slices.Equal(got, nonNil(c.CheckNew)) {
+				t.Errorf("CheckNewLesson\n got %q\nwant %q", got, c.CheckNew)
+			}
 			if got := CheckQuiz(c.Input); !slices.Equal(got, nonNil(c.CheckQuiz)) {
 				t.Errorf("CheckQuiz\n got %q\nwant %q", got, c.CheckQuiz)
 			}

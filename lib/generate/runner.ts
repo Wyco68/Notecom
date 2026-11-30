@@ -18,7 +18,7 @@ import { createHash, randomUUID } from "crypto";
 import { existsSync, readFileSync } from "fs";
 import { rm, writeFile } from "fs/promises";
 import path from "path";
-import { checkLesson, checkQuiz, extractHtml } from "./validate";
+import { checkLesson, checkNewLesson, checkQuiz, extractHtml } from "./validate";
 import { saveGenerated, savePictures, type SavedDoc } from "./save";
 import { extractSlideImages, imageIndex, IMAGE_EXT, type SlideImage } from "./media";
 import { placePictures, parsePlacements } from "./place";
@@ -375,7 +375,7 @@ function contractFor(job: Job): Contract {
     noun,
     startsAt: "the <h1>",
     extract: extractHtml,
-    check: job.kind === "quiz" ? checkQuiz : (html) => checkLesson(html, names),
+    check: job.kind === "quiz" ? checkQuiz : (html) => checkNewLesson(html, names),
     accept: (html) => {
       job.html = html;
       job.pictures = keep(html);
