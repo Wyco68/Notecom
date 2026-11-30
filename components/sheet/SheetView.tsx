@@ -22,8 +22,9 @@ import FileDrop from "../generate/FileDrop";
 import Modal from "../modals/Modal";
 import { useGenerateJobs, type GenerateJob } from "../generate/GenerateJobsProvider";
 import { useToast } from "../toast/ToastProvider";
-import { preferredRunner, savedServices, setPreferredRunner } from "@/lib/ai/client";
-import { WEB_SERVICES } from "@/lib/ai/services";
+import { PLAN_RUNNER, preferredRunner, setPreferredRunner, type Runner } from "@/lib/ai/client";
+import { allowanceLine, fetchBilling } from "@/lib/billing/client";
+import { HOUSE_LABEL } from "@/lib/billing/labels";
 
 // A stored cheatsheet: its pages, the steps that made and checked it, and a
 // chat box to change it.
@@ -458,12 +459,12 @@ export default function SheetView({
   );
 }
 
-/** Who runs this sheet's next step: Claude Code on this computer or a web
- *  service with a saved key. The choice is shared with the Generate and
- *  Cheatsheet dialogs. */
+/** Who runs this sheet's next step: Claude Code on this computer or the
+ *  reader's plan. The choice is shared with the Generate and Cheatsheet
+ *  dialogs. */
 function StepRunner({ disabled }: { disabled: boolean }) {
-  const [options, setOptions] = useState<Array<{ value: string; label: string }> | null>(null);
-  const [runner, setRunner] = useState<string>("");
+  const [options, setOptions] = useState<Array<{ value: Runner; label: string }> | null>(null);
+  const [runner, setRunner] = useState<Runner | "">("");
 
   useEffect(() => {
     let cancelled = false;
@@ -471,16 +472,13 @@ function StepRunner({ disabled }: { disabled: boolean }) {
       fetch("/api/auth")
         .then((r): Promise<{ installed?: boolean }> => (r.ok ? r.json() : Promise.resolve({})))
         .catch((): { installed?: boolean } => ({})),
-      savedServices(),
-    ]).then(([auth, vault]) => {
+      fetchBilling(),
+    ]).then(([auth, billing]) => {
       if (cancelled) return;
-      const list = [
-        ...(auth?.installed ? [{ value: "claude-code", label: "Claude Code · this computer" }] : []),
-        ...(vault.ready
-          ? vault.keys
-              .filter((k) => k.model)
-              .map((k) => ({ value: k.service, label: `${WEB_SERVICES[k.service].label} · ${k.model}` }))
-          : []),
+      const a = billing?.allowance;
+      const list: Array<{ value: Runner; label: string }> = [
+        ...(auth?.installed ? [{ value: "claude-code" as const, label: "Claude Code · this computer" }] : []),
+        ...(a ? [{ value: PLAN_RUNNER, label: `${HOUSE_LABEL} · ${allowanceLine(a)}` }] : []),
       ];
       setOptions(list);
       const preferred = preferredRunner();
@@ -505,8 +503,9 @@ function StepRunner({ disabled }: { disabled: boolean }) {
           value={runner}
           disabled={disabled}
           onChange={(e) => {
-            setRunner(e.target.value);
-            setPreferredRunner(e.target.value);
+            const value = e.target.value as Runner;
+            setRunner(value);
+            setPreferredRunner(value);
           }}
           className="ui-field w-auto min-w-[12rem] py-1 text-xs"
         >
@@ -517,7 +516,7 @@ function StepRunner({ disabled }: { disabled: boolean }) {
           ))}
         </select>
       ) : (
-        <span className="text-muted">Add a service key in the Cheatsheet dialog first.</span>
+        <span className="text-muted">Sign in to run this on your plan.</span>
       )}
     </div>
   );

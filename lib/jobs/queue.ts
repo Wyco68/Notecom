@@ -70,6 +70,9 @@ export function publicJob(j: JobRow) {
 
 export class QueueFullError extends Error {}
 
+/** The reader's plan has no generations left this month (402). */
+export class LimitReachedError extends Error {}
+
 /** A failure whose message is written for the reader and safe to show them. */
 export class JobFailure extends Error {}
 
@@ -97,11 +100,30 @@ export async function enqueue(
     ...(runner === "vps" ? { p_runner: runner } : {}),
   });
   if (error) {
+    if (error.message.includes("generation limit reached")) {
+      throw new LimitReachedError(
+        `Your plan has no generations left this month${error.details ? ` (${error.details})` : ""}. Upgrade or wait for next month.`
+      );
+    }
     if (error.message.includes("too many jobs this hour")) throw new QueueFullError("30 runs in the last hour — wait a while before starting another");
     if (error.message.includes("too many jobs")) throw new QueueFullError("3 runs are already going — wait for one to finish");
     throw new Error(error.message);
   }
   return data as string;
+}
+
+/**
+ * Counts one AI call against the job before it is made (migration 0039's
+ * ceiling). False: the job is no longer this worker's, or has used its calls.
+ */
+export async function countAiCall(job: Pick<JobRow, "id" | "worker">): Promise<boolean> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("notes_job_ai_call", { p_id: job.id, p_worker: job.worker });
+  if (error) {
+    console.error("[jobs] ai-call count failed:", error.message);
+    return false;
+  }
+  return data === true;
 }
 
 /** Takes the job for this worker, or null when another worker holds it or it is finished. */

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { docsOfKind, type DocKind, type Folder, type FolderDocs, type LessonRef, type VaultTree } from "@/lib/vault/types";
 import { pruneRecent, pushRecent, type RecentEntry } from "@/lib/vault/recent";
+import type { SidebarPrefs } from "@/lib/vault/sidebar";
 import {
   pruneFavorites,
   readFavorites,
@@ -96,9 +97,10 @@ export default function AppShell() {
   // because search now waits for Enter instead of firing per keystroke, and an
   // empty search must show nothing rather than everything.
   const [submittedQuery, setSubmittedQuery] = useState("");
-  // Collaboration metadata for the local tree, keyed by folder slug. Stays
-  // empty on a purely-local install, which keeps the sidebar flat.
-  const [tagsByFolder, setTagsByFolder] = useState<Record<string, string[]>>({});
+  // The reader's own arrangement of the tree: their folder groups, and which
+  // folders sit in one or are hidden. Null until read, and on a server with
+  // no accounts — then the sidebar is a plain list.
+  const [sidebar, setSidebar] = useState<SidebarPrefs | null>(null);
   const [recent, setRecent] = useState<RecentEntry[]>([]);
   const [favorites, setFavorites] = useState<FavoriteEntry[]>([]);
   // Generation jobs are owned above this component so they survive the dialog
@@ -115,21 +117,16 @@ export default function AppShell() {
     return list?.find((l) => l.id === selected.id)?.title ?? null;
   })();
 
-  // Tags live in Supabase while the tree comes from stored/SQLite, so they are
-  // fetched separately and merged by slug. A failure here is normal (no
-  // collaboration configured, signed out) and simply leaves the tree flat.
-  const refreshTags = useCallback(async () => {
+  // Kept in Supabase per reader, read separately from the tree and merged by
+  // slug. A failure (signed out, no accounts on this server) leaves the
+  // arrangement as it was — at worst a plain list.
+  const refreshSidebar = useCallback(async () => {
     try {
-      const res = await fetch("/api/collab/my-folders");
+      const res = await fetch("/api/sidebar", { cache: "no-store" });
       if (!res.ok) return;
-      const data = await res.json();
-      const map: Record<string, string[]> = {};
-      for (const f of data.folders ?? []) {
-        if (f.tags?.length) map[f.slug] = f.tags;
-      }
-      setTagsByFolder(map);
+      setSidebar((await res.json()) as SidebarPrefs);
     } catch {
-      setTagsByFolder({});
+      // keep what is on screen
     }
   }, []);
 
@@ -252,15 +249,15 @@ export default function AppShell() {
   }, [fetchDocs, toast]);
 
   // The expensive pass: folder names, every already-open folder's documents
-  // re-fetched, and the tag map. Reserved for moments a stale doc list is
+  // re-fetched, and the reader's arrangement of them. Reserved for moments a stale doc list is
   // actually likely — first load, the refresh button, and a finished
   // generation run — never for a routine tab switch.
   const refreshTree = useCallback(async () => {
     await refreshFolderNames();
     const cached = Object.keys(docsRef.current);
     await Promise.all(cached.map(fetchDocs));
-    refreshTags();
-  }, [refreshFolderNames, fetchDocs, refreshTags]);
+    refreshSidebar();
+  }, [refreshFolderNames, fetchDocs, refreshSidebar]);
 
   // Re-chunk documents whose search index is stale. Off the tree's critical
   // path on purpose (see app/api/tree/route.ts): the sidebar draws first, and
@@ -434,6 +431,31 @@ export default function AppShell() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refreshFolderNames]);
+
+  // `/vault?folder=<slug>` is where a joined invite link, Discover and a
+  // profile send the reader: open that folder's first note once the tree
+  // lists it. Runs once; the parameter is dropped so a reload doesn't repeat it.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current || !folders) return;
+    const slug = new URLSearchParams(window.location.search).get("folder");
+    if (!slug) {
+      deepLinked.current = true;
+      return;
+    }
+    // A folder joined a moment ago may only appear on the next tree read.
+    if (!folders.some((f) => f.name === slug)) return;
+    deepLinked.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    (async () => {
+      await fetchDocs(slug);
+      const d = docsRef.current[slug];
+      const lesson = d?.lessons[0];
+      const quiz = d?.quizzes[0];
+      if (lesson) onSelect({ folder: slug, id: lesson.id, kind: "lesson" });
+      else if (quiz) onSelect({ folder: slug, id: quiz.id, kind: "quiz" });
+    })();
+  }, [folders, fetchDocs, onSelect]);
 
   // Onboarding. The RPC runs once per account and answers 0 ever after, so
   // this is safe on every mount and needs no client-side memory. A first run
@@ -652,12 +674,13 @@ export default function AppShell() {
                   folders={folders}
                   docs={docs}
                   selected={selected}
-                  tagsByFolder={tagsByFolder}
+                  sidebar={sidebar}
                   favorites={favoriteKeys}
                   onSelect={onSelect}
                   onOpen={openFolder}
                   onToggleFavorite={onToggleFavorite}
                   onChanged={refreshTree}
+                  onSidebarChanged={refreshSidebar}
                   onManage={(slug) => openOverlay({ kind: "manage", slug })}
                 />
               )}

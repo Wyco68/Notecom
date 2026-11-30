@@ -10,7 +10,9 @@ import {
 } from "react";
 import { useToast } from "../toast/ToastProvider";
 import type { SheetSpec } from "@/lib/sheet/layout";
-import { isWebService, WEB_SERVICES, type WebService } from "@/lib/ai/services";
+import { isWebService, type WebService } from "@/lib/ai/services";
+import { HOUSE_LABEL } from "@/lib/billing/labels";
+import { fetchBilling } from "@/lib/billing/client";
 import { discardUploads, preferredRunner, uploadForJob } from "@/lib/ai/client";
 
 // Generation jobs, tracked above the modal that starts them.
@@ -373,6 +375,8 @@ export default function GenerateJobsProvider({ children }: { children: React.Rea
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
+      // Filed or refused for the plan, the count the dialogs show has moved.
+      if (res.ok || res.status === 402) fetchBilling(true);
       if (!res.ok) {
         // Not started, so nothing will ever read what was uploaded for it.
         await discardUploads(Array.isArray(body.uploads) ? (body.uploads as Array<{ path: string }>) : []);
@@ -456,7 +460,7 @@ export default function GenerateJobsProvider({ children }: { children: React.Rea
                 tokens: j.tokens ?? { input: 0, output: 0 },
                 startedAt: Date.parse(j.createdAt) || Date.now(),
                 lastActivity: Date.now(),
-                service: isWebService(j.service) ? WEB_SERVICES[j.service as WebService].label : undefined,
+                service: isWebService(j.service) ? HOUSE_LABEL : undefined,
                 queue: true,
               })),
           ]);
@@ -611,7 +615,7 @@ export default function GenerateJobsProvider({ children }: { children: React.Rea
               kind: "sheet",
               step: action === "review" ? "review" : action === "continue" ? "write" : "edit",
               edit: { docKey: id, request: request ?? "" },
-              service: WEB_SERVICES[runner].label,
+              service: HOUSE_LABEL,
             }
           );
         } catch (err: any) {

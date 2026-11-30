@@ -91,48 +91,60 @@ folder under the home directory (the snap build cannot see `/tmp`); without
 LibreOffice the upload is refused before the run, saying to save it as
 `.pptx`/`.docx`/`.xlsx` or PDF. Cheatsheet slides go through the same step.
 
-## Web generation: any service, the reader's own key (2026-11)
+## Web generation: the owner's key, the reader's plan (2026-11)
 
 Lessons, quizzes, slide pictures and cheatsheets can also be written by a web
 service instead of the local CLI, so generating works on the hosted app too —
 including Vercel, where a function stops a few minutes after it starts and
 keeps nothing in memory between requests. The "Runs with" picker (Generate,
-Cheatsheet, and a sheet's steps) offers three kinds: **Subscription** (Claude
-Code on this computer — the CLI path above), **Pay per use** (Claude, OpenAI
-or Gemini API with the reader's key) and **OpenRouter** (one key, most other
-model makers).
+Cheatsheet, and a sheet's steps) offers two: **Claude Code · this computer**
+(the CLI path above — the reader's own Claude subscription, on their own
+machine) and **Notecom · your plan**.
 
-### Keys: a server vault, sent once
+### Plans, not keys (migration 0039)
 
-- **Sent once, never returned.** The reader types a key once; `PUT
-  /api/ai/keys` checks it against its service (the model list — a rejected
-  key is never stored), encrypts it and stores it in `notes_ai_keys`
-  (migration 0034). No route ever returns it: `GET /api/ai/keys` lists which
-  services have one, the last four characters and the chosen model. After
-  that first request the key appears in no request or response the browser
-  makes, and the browser keeps no copy (a page loaded from an earlier version
-  removes the old `notecom.ai*` localStorage entries).
-- **Encryption** (`lib/ai/vault.ts`): AES-256-GCM under a key derived (HKDF)
-  from `AI_KEYS_SECRET`, an env secret only the server has — never in the
-  database, never in the browser. The row's owner and service are the
-  authenticated data, so a ciphertext copied to another row or account fails
-  to decrypt. Without `AI_KEYS_SECRET` (32+ random bytes, base64) the picker
-  says web services aren't set up. Rotating it makes every saved key
-  unreadable; readers then save theirs again.
-- **Decrypted only for a call.** A job step decrypts the key for its own AI
-  call; `GET /api/ai/models` decrypts it to list models. Provider error text
-  is scrubbed of the key before it reaches a log (`cleanMessage`).
-- **RLS, owner only.** `notes_ai_keys` is readable and writable only by its
-  owner; even the ciphertext never leaves the server's own queries.
+Readers used to save their own Claude, OpenAI, Gemini or OpenRouter key
+(0034's `notes_ai_keys`, now inert). They don't any more: every web run is on
+the **owner's Anthropic API key**, and readers pay the owner for a **plan** —
+a number of generations a month. A Claude Pro/Max subscription can't be that
+key: Anthropic's terms keep a subscription to its holder's own use, so paid
+generation for other people runs on the API.
+
+- **The key** (`lib/billing/house.ts`): `ANTHROPIC_API_KEY` on the app server
+  (slide pictures and cheatsheets, still worked here) and on the VPS generator
+  (lessons and quizzes). `GENERATION_MODEL` on the app server picks the model
+  for both — the generator uses the model the app writes on the job row.
+- **The allowance** (`notes_plans`, `notes_subscriptions`, `notes_usage`):
+  everyone without a live plan is on `free`. `notes_enqueue_job` charges every
+  job in the transaction that files it and refuses one over the allowance
+  (`402` from `/api/jobs`); a cheatsheet's writing or review costs one per
+  five chapters. A job that ended in error or was stopped without saving is
+  not counted; deleting a job does not give its charge back. Plans and
+  allowances are rows — change them with an `UPDATE`.
+- **The web worker's ceiling.** A web job is worked as its reader (below), so
+  the reader can also write its progress. `notes_jobs.ai_calls`, counted by
+  `notes_job_ai_call` before every call, is the one thing about a job they
+  can't reset: 8 calls, plus 4 per chapter for a cheatsheet.
+- **Paying.** Stripe Checkout and the Billing Portal over Stripe's REST API
+  (`lib/billing/stripe.ts`, no SDK). Stripe's webhook
+  (`/api/billing/webhook`, outside the sign-in gate, trusted only after its
+  signature checks) writes one subscription row through `notes_billing`, a
+  database login that can call `notes_billing_apply` and nothing else — the
+  pattern `notes_generator` set; still no service key. Without
+  `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `BILLING_DATABASE_URL`,
+  card payments are off and plans are granted by hand.
+- **By hand.** A billing admin (`notes_billing_admins`) gives a plan to a
+  reader who paid another way, for some months, from the Account page
+  (`notes_admin_grant_plan`); it never touches a plan Stripe is billing.
+
 - **Fixed endpoints.** `lib/ai/services.ts` names four services, each with its
   host fixed in its adapter (`anthropic.ts` via the official SDK with an
   explicit `baseURL`; `openai.ts` for OpenAI and OpenRouter's shared Chat
   Completions API; `gemini.ts`). A request picks a service, never a URL, and
   `lib/ai/chat.ts` re-checks the model id (it goes into a request path) right
   before every call.
-- **Rate limits** (middleware): saving a key or listing models, 10 per user
-  and 30 per address per 10 minutes — enough to enter a key, too few to test
-  a list of stolen ones through this server.
+- **Rate limits** (middleware): opening Checkout or the billing portal, 10 per
+  user and 30 per address per 10 minutes.
 
 ### Jobs: a transactional outbox
 
@@ -266,14 +278,15 @@ they are ported.
 - **The generator's own database role, not a service key.** It connects as
   `notes_generator`, which owns nothing, reads and writes no table and
   bypasses no RLS: it may only call the `notes_gen_*` functions, each of which
-  acts on one job the caller holds (worker token and live lease) — its row,
-  its owner's encrypted key for its service, and its folder. Saving re-checks,
+  acts on one job the caller holds (worker token and live lease) — its row
+  and its folder. Saving re-checks,
   as the owner and with the same `notes_can_write_folder` RLS uses, that the
   owner may still write there; the document, its search chunks and the job's
   result are written in one transaction, so a worker that dies after the save
   finds the result instead of saving twice. Naming stays in the generator.
-- **Keys and uploads.** The generator holds `AI_KEYS_SECRET` (the app's own)
-  to decrypt the key of a job it holds. It has no storage credential: the app
+- **Key and uploads.** The generator holds the owner's `ANTHROPIC_API_KEY`
+  and runs every job on it (without it, it falls back to the pre-0039 model:
+  `AI_KEYS_SECRET` and each reader's saved key). It has no storage credential: the app
   signs each upload's read URL as the reader when it files the job, and the
   generator rebuilds the URL from `SUPABASE_URL` and the upload's own path,
   using only the token. The reader's poll that sees a VPS job end removes its
@@ -440,9 +453,10 @@ Don't move logic across the layers when fixing or extending the app:
   app. One delegation is the sanctioned exception (2026-07): the generation
   job runner (`lib/generate/runner.ts` spawns the local Claude Code CLI to
   run `/lect`/`/quiz`). The app orchestrates; it never implements
-  generation and never stores an API key. (Web generation with the reader's
-  own key, 2026-11, is the other: `lib/ai` and `lib/jobs`, and its Go
-  counterpart outside the app, `tools/generator`.)
+  generation and never stores an API key in the database. (Web generation on
+  the owner's key and the reader's plan, 2026-11, is the other: `lib/ai`,
+  `lib/jobs` and `lib/billing`, and its Go counterpart outside the app,
+  `tools/generator`.)
 - Don't add business logic to `desktop/` (the Tauri shell). It only starts and
   stops the Next.js server, shows the splash/main window, and cleans up on exit
   — it has no opinion on content, naming, or UI.

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { VERIFIED_USER_HEADER } from "@/middleware";
-import { isWebService, type WebService } from "@/lib/ai/services";
-import { listKeys, vaultReady } from "@/lib/ai/vault";
+import { HOUSE_SERVICE, houseKey, houseModel } from "@/lib/billing/house";
 import {
   activeSheetJob,
   enqueue,
   JobFailure,
+  LimitReachedError,
   ownUploadPath,
   publicJob,
   QueueFullError,
@@ -24,6 +24,9 @@ import { listFolderDocs, loadDoc, resolveWritableFolderId } from "@/lib/vault/st
 
 // Web-service runs, as jobs in the outbox (lib/jobs). POST files one and
 // starts working on it after answering; GET lists the reader's recent ones.
+// Every job runs on the owner's key and model (lib/billing/house.ts) and is
+// charged to the reader's plan when it is filed — the database refuses one
+// over the allowance (notes_enqueue_job, migration 0039).
 // The work itself happens one AI call at a time (lib/jobs/run.ts), so the
 // job survives this request ending, a reload or a closed tab. With
 // GENERATOR_RUNNER=vps, lessons and quizzes go to the Go generator on the
@@ -55,18 +58,11 @@ const bad = (error: string, status = 400) => NextResponse.json({ error }, { stat
 export async function POST(req: NextRequest) {
   const owner = req.headers.get(VERIFIED_USER_HEADER);
   if (!owner) return bad("sign in required", 401);
-  if (!vaultReady()) return bad("web generation isn't set up on this server yet", 503);
 
   const body = await req.json().catch(() => null);
   const kind = String(body?.kind ?? "");
   const folder = String(body?.folder ?? "");
-  const service = body?.service;
   if (!SAFE.test(folder)) return bad("invalid folder");
-  if (!isWebService(service)) return bad("pick a service");
-
-  const saved = (await listKeys()).find((k) => k.service === service);
-  if (!saved) return bad("add a key for that service first", 409);
-  if (!saved.model) return bad("pick a model for that service first", 409);
 
   const rawUploads: unknown[] = Array.isArray(body?.uploads) ? body.uploads.slice(0, MAX_UPLOADS) : [];
   const uploads: Upload[] = [];
@@ -196,6 +192,9 @@ export async function POST(req: NextRequest) {
   }
 
   const runner = runnerFor(jobKind);
+  if (runner === "web" && !houseKey()) {
+    return bad("generation isn't set up on this server yet", 503);
+  }
   if (runner === "vps") {
     // The generator has no storage credential: each upload carries a read
     // token signed here, as the reader.
@@ -209,9 +208,10 @@ export async function POST(req: NextRequest) {
 
   let id: string;
   try {
-    id = await enqueue(folderId, jobKind, service as WebService, saved.model, params, runner);
+    id = await enqueue(folderId, jobKind, HOUSE_SERVICE, houseModel(), params, runner);
   } catch (err) {
     if (err instanceof QueueFullError) return bad(err.message, 429);
+    if (err instanceof LimitReachedError) return bad(err.message, 402);
     throw err;
   }
   // Start now, after answering: the reader needn't keep the page open for

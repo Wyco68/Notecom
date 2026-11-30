@@ -30,19 +30,33 @@ NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR-PUBLISHABLE-KEY
 ```
 
-For web generation (Claude, OpenAI, Gemini API or OpenRouter with the
-reader's own key) add one more line: a server-only secret that encrypts the
-keys readers save. Any 32 random bytes, base64 — `openssl rand -base64 32`.
-Set the same value in the host's environment (Vercel → Settings →
-Environment Variables) and never change it casually: a new value makes every
-saved key unreadable, and readers have to enter theirs again.
+For web generation on readers' plans (docs/architecture.md, "Web
+generation") add the owner's Anthropic API key — an API key from
+console.anthropic.com, not a Claude Pro/Max login — and, optionally, the
+model. Set the same values in the host's environment (Vercel → Settings →
+Environment Variables).
 
 ```
-AI_KEYS_SECRET=BASE64-OF-32-RANDOM-BYTES
+ANTHROPIC_API_KEY=sk-ant-...
+GENERATION_MODEL=claude-sonnet-5-5
 ```
 
-Without it Claude Code still works; the picker says web services aren't set
-up.
+For card payments, add Stripe and the `notes_billing` login (migration 0039:
+`alter role notes_billing with login password '...'` in the SQL editor, then
+its transaction-pooler URL, port 6543). Point a Stripe webhook at
+`/api/billing/webhook` with `checkout.session.completed` and
+`customer.subscription.created/updated/deleted`, and put the plan's Stripe
+Price id on its row (`update notes_plans set stripe_price_id = 'price_…',
+price_label = '…' where id = 'student'`).
+
+```
+STRIPE_SECRET_KEY=sk_live_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+BILLING_DATABASE_URL=postgres://notes_billing.<project-ref>:<password>@aws-1-<region>.pooler.supabase.com:6543/postgres
+```
+
+Without the key Claude Code still works; the plan line shows, but web runs
+are refused. Without Stripe, plans are given by hand from the Account page.
 
 The `NEXT_PUBLIC_` prefix is not decoration: it is the only prefix Next reads
 into the app. A file that names them anything else (`VITE_*`, say) loads
