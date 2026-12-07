@@ -10,7 +10,8 @@ A **folder is the unit of collaboration**. It has one owner, a member list with
 roles, a visibility setting, and tags. Documents (lessons and quizzes) inherit
 their folder's permissions completely — there is no per-document permission
 column and there must never be one. Users find folders through search, and
-reach them by invitation (owner → user), by request (user → owner, always
+reach them by **invite link** (a manager's URL anyone signed in can join
+with), by invitation (owner → user), by request (user → owner, always
 approved by the owner), or — for a new account — by onboarding into the
 **featured** folders. Every way in is an explicit membership row.
 
@@ -21,9 +22,10 @@ is:
    that the folder *exists*; it never controls who can read what is inside.
    `notes_documents` is gated by `notes_is_folder_member()`, never by
    `notes_can_read_folder()`. This is why folders can default to public safely.
-2. **Joining never grants writing.** Membership obtained by request or by onboarding is
-   `viewer`. `editor` is reachable only through an explicit invitation or a role
-   change by a manager.
+2. **Joining never grants writing by itself.** Membership obtained by request or
+   by onboarding is `viewer`. `editor` is reachable only through an explicit
+   grant by a manager: an invitation, an `editor` invite link the manager chose
+   to create (never the default), or a role change.
 
 The social layer is deliberately light: public **profiles** and a **home feed**
 of what you can already read. Deliberately absent, and not to be added without
@@ -108,6 +110,30 @@ and an approved request is what creates the `viewer` membership row — the RPC
 never joins anyone outright. The only other automatic way in is onboarding
 into featured folders (below).
 
+### Invite links (0038)
+
+The way in between friends, and for someone without an account yet. A
+manager gets the folder's link from its share panel; anyone signed in who
+opens `/join/<code>` and presses **Join** becomes a member with the link's
+role — someone signed out is sent to sign up or sign in and comes straight
+back. Opening the URL changes nothing: joining is the button's POST, so a
+chat app's link preview can't make anyone a member.
+
+- One live link per folder and role (`viewer`, `editor`); asking again returns
+  the same code, **Reset** replaces it (the old URL stops at once), **Turn
+  off** revokes it. Members who joined stay members.
+- The code is 128 random bits (`gen_random_bytes`); `notes_folder_links` is
+  readable by the folder's managers only and written only by
+  `notes_folder_link` / `notes_revoke_folder_link`.
+- `notes_link_preview` and `notes_join_by_link` are the only ways a non-manager
+  reaches a link, by code. A reset, revoked, unknown or deleted-folder code is
+  one answer (`invalid` / "no longer valid"). Neither is granted to `anon`.
+- Joining settles anything pending between that person and the folder (their
+  join request is approved, an invitation accepted) and makes them follow the
+  link's creator, **accepted** — the second exception to follow consent, on
+  the same ground as onboarding's: sharing the link is the creator's consent.
+  It is what lets the creator invite them by name to the next folder.
+
 Invitations are `notes_folder_invitations` rows
 (`pending` → `accepted` | `declined` | `revoked`). Requests are
 `notes_folder_join_requests` rows (`pending` → `approved` | `rejected`).
@@ -126,7 +152,8 @@ request does neither.
 `GET /api/collab/me/follows` only returns `accepted` edges; incoming pending
 requests are `GET /api/collab/me/follow-requests`, surfaced in Notifications.
 
-The one pre-accepted follow is onboarding's, below.
+The pre-accepted follows are onboarding's (below) and an invite link's
+(above).
 
 ## Topics (tags are not access)
 
@@ -197,7 +224,14 @@ Existing tables are extended in preference to new ones.
 | `notes_follows` | follow edge, `pending` → `accepted` (or deleted on decline); once accepted, feeds public folders and gates inviting |
 | `notes_folder_invitations` | owner → user direction |
 | `notes_folder_join_requests` | user → owner direction |
-| `notes_ai_keys` | a reader's encrypted AI keys, one per service (0034). Owner-only RLS; the server decrypts with a secret the database never sees (`lib/ai/vault.ts`) |
+| `notes_ai_keys` | *(inert since 0039)* readers' encrypted AI keys from before plans; nothing writes or reads it but the generator's fallback |
+| `notes_folder_groups` | a reader's own named groups of folders for their sidebar (0037). Own rows only, all four commands |
+| `notes_folder_prefs` | where a reader keeps a folder they can see: a group of theirs, hidden, or neither (0037). Own rows only; insert/update require `notes_can_read_folder` and a group of their own. A view preference — it changes nothing for anyone else |
+| `notes_folder_links` | invite links (0038): one live code per folder and role. Managers read; only the link RPCs write |
+| `notes_plans` | what can be bought (0039): monthly generations, price label, Stripe Price. Readable by everyone signed in, written only in SQL |
+| `notes_subscriptions` | one row per paying reader (0039). Readable by its reader; written only by `notes_billing_apply` (Stripe) and `notes_admin_grant_plan` / `notes_admin_end_plan` |
+| `notes_usage` | the generation ledger (0039): one row per job, written by `notes_enqueue_job` in the job's own transaction. Readable by its reader; no foreign key, so deleting a job keeps its charge |
+| `notes_billing_admins` | who may give plans by hand (0039). Readable by its own row; written only in SQL |
 | `notes_jobs` | web-generation jobs (0034, 0035, 0036). Owner-only read and delete; no direct insert or update — `notes_enqueue_job` (checks `notes_can_write_folder`), `notes_claim_job`, `notes_job_progress` and `notes_cancel_job` are the only writers for `runner = 'web'` jobs, whose workers act as the owner. A `runner = 'vps'` job is written only by the generator's `notes_gen_*` functions (below) and `notes_cancel_job` |
 | `notes_job_outbox` | the transactional outbox for VPS jobs (0036): one `filed` row per job, written in the job's own transaction. RLS on, no policies, nothing granted to `anon`/`authenticated`; read and marked only through `notes_gen_outbox_*` |
 
@@ -222,6 +256,10 @@ Existing tables are extended in preference to new ones.
    `service_role` explicitly (this project's default privileges would grant
    it). The proof is `tools/generator/internal/it` (`scripts/it.sh`): it
    checks what each role may not do, on every CI run.
+
+   The Stripe webhook's login, `notes_billing` (0039), follows the same rule:
+   no table privileges, no RLS bypass, `EXECUTE` on `notes_billing_apply`
+   only — one subscription row from one signature-verified event.
 2. **Deny by default.** Every table has RLS enabled and explicit policies. `anon`
    is granted nothing.
 3. **Frontend checks are cosmetic.** Hiding a button is UX. Assume any client can
@@ -268,6 +306,7 @@ Predicates used by policies (`STABLE SECURITY DEFINER`):
 Action RPCs — the only writers of `notes_folder_members`:
 
 `notes_invite_member(folder, username, role)` *(requires the invitee follows the caller)*,
+`notes_join_by_link(code)` *(a live link's role; follows the link's creator)*,
 `notes_respond_invitation(invitation, accept)`,
 `notes_request_join(folder, message)`,
 `notes_respond_join_request(request, approve)`,
@@ -278,6 +317,10 @@ Action RPCs — the only writers of `notes_folder_members`:
 `notes_leave_folder(folder)`,
 `notes_transfer_ownership(folder, user)`,
 `notes_search_folders(q, limit, offset)` *(matches topics)*.
+
+Link RPCs: `notes_folder_link(folder, role, reset)` and
+`notes_revoke_folder_link(folder, role)` *(managers)*,
+`notes_link_preview(code)` *(name, owner, role, member count — nothing inside)*.
 
 Read RPCs for the social layer: `notes_feed(before, limit)`,
 `notes_profile(username)`, `notes_user_folders(username, limit, offset)`.
@@ -297,7 +340,7 @@ Invite-by-username resolves `profiles.username` inside the function, so the
 | Supabase client factories | `lib/supabase/server.ts`, `lib/supabase/client.ts` — anon key only, no business logic |
 | Collaboration data layer | `lib/collab/*.ts` — typed wrappers over the RPCs |
 | HTTP surface | `app/api/collab/**` — see [api-contract.md](api-contract.md) |
-| UI | `components/collab/` — `FeedPanel` (Home, shown when no document is open), `ProfilePanel`, `DiscoverPanel`, `PeoplePanel` and `FolderManagePanel` render in the workspace's content column (AppShell) and as the standalone `app/u/[username]/`, `app/discover/`, `app/people/`, `app/vault/[folder]/manage/` routes a deep link lands on. `NotificationsPanel` renders invitations and follow requests as one merged list, fed by `NotificationsProvider` (the single reader of those two endpoints) and opened from the `SidebarNav` nav group — which is present whether or not anything is pending |
+| UI | `components/collab/` — `FeedPanel` (Home, shown when no document is open), `ProfilePanel`, `DiscoverPanel`, `PeoplePanel` and `FolderManagePanel` render in the workspace's content column (AppShell) and as the standalone `app/u/[username]/`, `app/discover/`, `app/people/`, `app/vault/[folder]/manage/` routes a deep link lands on. `NotificationsPanel` renders invitations and follow requests as one merged list, fed by `NotificationsProvider` (the single reader of those two endpoints) and opened from the `SidebarNav` nav group — which is present whether or not anything is pending. `InviteLink` is the share panel's link section; `JoinLink` is `app/join/[code]/`, outside the sign-in gate |
 
 Content persistence (`lib/vault/store.ts`) runs on the same user-scoped client
 and holds no permission logic of its own — same rule as slugs and sequences:

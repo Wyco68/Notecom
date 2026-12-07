@@ -179,13 +179,13 @@ const GENERATE_WINDOW_MS = 60 * 60_000;
 // use up the budget for generating.
 const SHEET_EDIT_LIMIT = 30;
 const IMAGES_LIMIT = 30;
-// Web-service jobs spend the reader's own key, not the server's, but each is
-// still minutes of server work: its own bucket, like the sheet steps.
+// Web-service jobs spend the owner's key against the reader's plan, and each
+// is minutes of server work: its own bucket, like the sheet steps.
 const JOBS_LIMIT = 30;
 const JOB_RUN_LIMIT = 240;
-// Saving a key checks it against its service: enough for entering or changing
-// a key, far too few to test a list of leaked keys through this server. Per
-// user and per address, so new accounts don't multiply it.
+// Opening Stripe Checkout or the billing portal calls Stripe: enough for real
+// use, too few to make this server hammer Stripe for someone. Per user and
+// per address, so new accounts don't multiply it.
 const KEY_CHECK_USER_LIMIT = 10;
 const KEY_CHECK_IP_LIMIT = 30;
 const KEY_CHECK_WINDOW_MS = 10 * 60_000;
@@ -262,6 +262,14 @@ export async function middleware(req: NextRequest) {
     return next();
   }
 
+  // Stripe's webhook carries no session: its signature, checked in the route
+  // (app/api/billing/webhook), is the whole of its trust. Rate-limited by IP.
+  if (path === "/api/billing/webhook") {
+    const retryAfter = rateLimit(`webhook:${ip}`, GENERAL_LIMIT, GENERAL_WINDOW_MS);
+    if (retryAfter !== null) return withCsp(tooManyRequests(retryAfter));
+    return next();
+  }
+
   if (!isProtected(path)) {
     // A public page (sign-in/sign-up, the marketing root, a 404): no session
     // check — that would burn a Supabase Auth round trip on every anonymous
@@ -308,10 +316,11 @@ export async function middleware(req: NextRequest) {
     const retryAfter = rateLimit(`job-run:${userId}`, JOB_RUN_LIMIT, GENERATE_WINDOW_MS);
     if (retryAfter !== null) return withCsp(tooManyRequests(retryAfter));
   }
-  if ((req.method === "PUT" && path === "/api/ai/keys") || (req.method === "GET" && path === "/api/ai/models")) {
+  // Checkout and the billing portal each call Stripe: the key-check budget.
+  if (req.method === "POST" && (path === "/api/billing/checkout" || path === "/api/billing/portal")) {
     const retryAfter =
-      rateLimit(`key-check:${userId}`, KEY_CHECK_USER_LIMIT, KEY_CHECK_WINDOW_MS) ??
-      rateLimit(`key-check-ip:${ip}`, KEY_CHECK_IP_LIMIT, KEY_CHECK_WINDOW_MS);
+      rateLimit(`billing:${userId}`, KEY_CHECK_USER_LIMIT, KEY_CHECK_WINDOW_MS) ??
+      rateLimit(`billing-ip:${ip}`, KEY_CHECK_IP_LIMIT, KEY_CHECK_WINDOW_MS);
     if (retryAfter !== null) return withCsp(tooManyRequests(retryAfter));
   }
 

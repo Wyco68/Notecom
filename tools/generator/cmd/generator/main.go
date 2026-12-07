@@ -3,14 +3,16 @@
 // It is both halves of the transactional outbox: the relay, which publishes
 // the messages notes_enqueue_job writes in the job's own transaction to NATS
 // JetStream, and the worker, which consumes them and works each job to the
-// end with the reader's own AI key. MODE=relay or MODE=worker runs one half;
+// end on the owner's Anthropic API key (readers pay through their plan). MODE=relay or MODE=worker runs one half;
 // the default runs both in one process (a small VPS).
 //
 // Environment:
 //
 //	DATABASE_URL        notes_generator via the Supavisor session pooler
 //	SUPABASE_URL        https://<ref>.supabase.co, for signed upload reads
-//	AI_KEYS_SECRET      the app's own secret (lib/ai/vault.ts), base64
+//	ANTHROPIC_API_KEY   the owner's key every job runs on (migration 0039)
+//	AI_KEYS_SECRET      only without ANTHROPIC_API_KEY: the app's secret for
+//	                    readers' own saved keys (lib/ai/vault.ts), base64
 //	NATS_URL, NATS_TOKEN
 //	DOCS_DIR            the template docs (default /app/docs)
 //	WORKER_CONCURRENCY  jobs at once (default 2)
@@ -144,13 +146,16 @@ func run(log *slog.Logger) error {
 }
 
 func newWorker(st *store.Store, q *queue.Queue, log *slog.Logger, concurrency int) (*worker.Worker, error) {
-	secret, err := need("AI_KEYS_SECRET")
-	if err != nil {
-		return nil, err
-	}
-	v, err := vault.New(secret)
-	if err != nil {
-		return nil, err
+	house := os.Getenv("ANTHROPIC_API_KEY")
+	var v *vault.Vault
+	if house == "" {
+		secret, err := need("AI_KEYS_SECRET")
+		if err != nil {
+			return nil, fmt.Errorf("set ANTHROPIC_API_KEY (or AI_KEYS_SECRET for readers' own keys): %w", err)
+		}
+		if v, err = vault.New(secret); err != nil {
+			return nil, err
+		}
 	}
 	supabaseURL, err := need("SUPABASE_URL")
 	if err != nil {
@@ -167,6 +172,7 @@ func newWorker(st *store.Store, q *queue.Queue, log *slog.Logger, concurrency in
 	return &worker.Worker{
 		Store:       st,
 		Consumer:    q.Consumer,
+		HouseKey:    house,
 		Vault:       v,
 		Uploads:     up,
 		Prompts:     prompts,

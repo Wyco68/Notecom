@@ -1,45 +1,31 @@
 "use client";
 
-// Browser side of web-service runs. Holds no keys: those live encrypted on
-// the server (lib/ai/vault.ts) and the browser only ever learns which
-// services have one, with the last four characters. Uploads go straight to
-// the reader's own folder in storage, so no app request carries them.
+// Browser side of web-service runs. Holds no keys: every web run is on the
+// owner's key and the reader's plan (lib/billing). Uploads go straight to the
+// reader's own folder in storage, so no app request carries them.
 
 import { createClient } from "@/lib/supabase/client";
-import { isWebService, type WebService } from "./services";
+import { isWebService } from "./services";
 
-export interface SavedService {
-  service: WebService;
-  hint: string;
-  model: string | null;
-}
-
-let cached: Promise<{ ready: boolean; keys: SavedService[] }> | null = null;
-
-/** The reader's saved services, fetched once per page and shared. */
-export function savedServices(refresh = false): Promise<{ ready: boolean; keys: SavedService[] }> {
-  if (!cached || refresh) {
-    cached = fetch("/api/ai/keys", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { ready: false, keys: [] }))
-      .then((d) => ({ ready: !!d.ready, keys: (d.keys ?? []).filter((k: SavedService) => isWebService(k.service)) }))
-      .catch(() => ({ ready: false, keys: [] }));
-  }
-  return cached;
-}
+/** The runner value for a run on the reader's plan. (The owner's key is an
+ *  Anthropic one, and jobs record the service they ran on.) */
+export const PLAN_RUNNER = "anthropic" as const;
+export type Runner = "claude-code" | typeof PLAN_RUNNER;
 
 const RUNNER_KEY = "notecom.runner";
 
-/** Who writes the next run: "claude-code" or a web service. Not sensitive. */
-export function preferredRunner(): string | null {
+/** Who writes the next run: Claude Code on this computer, or the reader's
+ *  plan. A service picked before plans existed reads as the plan. */
+export function preferredRunner(): Runner | null {
   try {
     const v = localStorage.getItem(RUNNER_KEY);
-    return v === "claude-code" || isWebService(v) ? v : null;
+    return v === "claude-code" ? v : isWebService(v) ? PLAN_RUNNER : null;
   } catch {
     return null;
   }
 }
 
-export function setPreferredRunner(runner: string) {
+export function setPreferredRunner(runner: Runner) {
   try {
     localStorage.setItem(RUNNER_KEY, runner);
   } catch {

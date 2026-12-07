@@ -59,7 +59,11 @@ from a queue fed by a transactional outbox. Why and how it fits the app:
 
    `DATABASE_URL` uses the **session** pooler (port 5432) with the user
    `notes_generator.<project-ref>`, in keyword form so the password needs no
-   URL-encoding; `AI_KEYS_SECRET` is the app's own.
+   URL-encoding. `ANTHROPIC_API_KEY` is the owner's API key every job runs
+   on; readers pay through their plan (migration 0039). It must be an API key,
+   not a Claude Pro/Max login — Anthropic's terms keep a subscription to its
+   holder's own use. (Without it the generator falls back to readers' own
+   saved keys and needs `AI_KEYS_SECRET`, the app's secret.)
    The box is already logged in to `ghcr.io` (its other apps pull from it),
    so the image pulls whether or not the package is public.
 
@@ -90,8 +94,8 @@ repository variable `GENERATOR_DEPLOY=true` and the secrets `VPS_HOST`,
 - Queue: `docker exec notecom-nats wget -qO- 'http://127.0.0.1:8222/jsz?streams=true'`.
 - Stuck job? The page shows its log. A job whose message was lost is filed
   again within ~11 minutes; any job is given up on six hours after filing.
-- Rotating `AI_KEYS_SECRET` makes every saved key unreadable (readers save
-  theirs again) — rotate it here and on Vercel together.
+- Rotating `ANTHROPIC_API_KEY`: change it here and on Vercel (the app works
+  slide pictures and cheatsheets with its own copy), then redeploy both.
 - Memory on the 1 GB box: ~4 MB idle each for the generator and NATS; a job
   sending a 20 MB PDF peaks around 80 MB. Limits are in the compose file.
 

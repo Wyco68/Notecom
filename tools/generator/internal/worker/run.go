@@ -378,10 +378,21 @@ func explainAI(err *ai.Error, label string) string {
 	return fmt.Sprintf("%s failed%s.", label, detail)
 }
 
-// apiKey is the reader's key for the job's service, decrypted once per job.
+// apiKey is the owner's key when the generator has one, otherwise the
+// reader's own key for the job's service, decrypted once per job.
 func (r *run) apiKey() (string, error) {
 	if r.key != "" {
 		return r.key, nil
+	}
+	if r.w.HouseKey != "" {
+		if r.job.Service != "anthropic" {
+			return "", &ai.Error{Kind: ai.KindAuth, Message: "this job's service isn't the one the generator pays for"}
+		}
+		r.key = r.w.HouseKey
+		return r.key, nil
+	}
+	if r.w.Vault == nil {
+		return "", &ai.Error{Kind: ai.KindAuth, Message: "generation isn't set up on the generator"}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

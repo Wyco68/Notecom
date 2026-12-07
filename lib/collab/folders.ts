@@ -243,7 +243,7 @@ export async function listJoinRequests(folderId: string): Promise<JoinRequest[]>
 
 /* --- actions: every one is an RPC that re-checks authorization itself --- */
 
-async function rpc(fn: string, args: Record<string, unknown>) {
+export async function rpc(fn: string, args: Record<string, unknown>) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(fn, args);
   if (error) {
