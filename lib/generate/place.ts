@@ -169,3 +169,23 @@ function cutSentence(block: string, sentence: string): string | null {
   if (!plain(out)) return "";
   return out.replace(/\n\s*\n/g, "\n").replace(/<p>\s+/, "<p>\n").replace(/\s+<\/p>/, "\n</p>");
 }
+
+// --- what a web run is asked ---------------------------------------------------
+// Shared with the Go generator (tools/generator/internal/place), held to it
+// by tools/generator/testdata/parity.json.
+
+/** The line naming a picture, right before the picture itself. */
+export function pictureLine(p: { name: string; slide: number; width: number; height: number }): string {
+  return `Picture ${p.name} (slide ${p.slide}, ${p.width}×${p.height})`;
+}
+
+export const PICTURES_ASK =
+  "Picture mode: add the slide pictures that teach to the saved lesson in lesson.html — do not rewrite it. " +
+  "Follow the /lect command's Picture mode and its slide-picture rules exactly. Reply with only the JSON array of placements.";
+
+export function placementsFix(problems: string[]): string {
+  return (
+    `The app couldn't apply those placements: ${problems.slice(0, 10).map((p) => p.slice(0, 200)).join("; ")}. ` +
+    `Fix exactly these and reply with only the complete corrected JSON array of placements.`
+  );
+}

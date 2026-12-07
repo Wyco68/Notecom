@@ -15,6 +15,7 @@
 //	                    readers' own saved keys (lib/ai/vault.ts), base64
 //	NATS_URL, NATS_TOKEN
 //	DOCS_DIR            the template docs (default /app/docs)
+//	COMMANDS_DIR        the /lect and /sheet command files (default /app/commands)
 //	WORKER_CONCURRENCY  jobs at once (default 2)
 //	MODE                all | relay | worker (default all)
 //	HEALTH_ADDR         default :8080 (inside the container only)
@@ -165,7 +166,7 @@ func newWorker(st *store.Store, q *queue.Queue, log *slog.Logger, concurrency in
 	if err != nil {
 		return nil, err
 	}
-	prompts := prompt.New(env("DOCS_DIR", "/app/docs"))
+	prompts := prompt.New(env("DOCS_DIR", "/app/docs"), env("COMMANDS_DIR", "/app/commands"))
 	if err := prompts.Check(); err != nil {
 		return nil, err
 	}

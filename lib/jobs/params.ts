@@ -29,7 +29,9 @@ function spec(s: any): boolean {
     !!s &&
     typeof s === "object" &&
     int(s.from, 0, 9999) &&
-    int(s.to, s.from, 9999) &&
+    // At most 40 chapters, the app's limit when a sheet is made: the range is
+    // also what every step sends the model.
+    int(s.to, s.from, Math.min(s.from + 39, 9999)) &&
     int(s.pages, 0, MAX_PAGES) &&
     Object.prototype.hasOwnProperty.call(LAYOUTS, s.layout) &&
     (s.columns === undefined || int(s.columns, MIN_COLUMNS, MAX_COLUMNS)) &&
