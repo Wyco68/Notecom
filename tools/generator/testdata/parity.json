@@ -5,6 +5,13 @@
       "name": "lesson-valid",
       "input": "<h1>Routing Basics &amp; Tables</h1>\n<p>A <strong>router</strong> forwards <strong>packets</strong> between networks.</p>\n<h2>Concept: Routing Table</h2>\n<p>Each entry maps a <code>prefix</code> to a next hop. The router picks the longest match. This is called <strong>longest prefix match</strong>.</p>\n<blockquote><strong>Key Idea:</strong> the most specific route wins.</blockquote>\n<h3>How it Works</h3>\n<ul><li>Look up the destination.</li><li>Pick the longest prefix.</li></ul>\n<table><thead><tr><th>Prefix</th><th>Next hop</th></tr></thead><tbody><tr><td>10.0.0.0/8</td><td>R1</td></tr></tbody></table>\n<h3>How it Works</h3>\n<pre><code>show ip route</code></pre>\n<div class=\"mermaid\">graph LR; A--&gt;B</div>\n<h2>Concept: Static vs Dynamic</h2>\n<p>Static routes are typed by hand; dynamic ones are learned with a <strong>routing protocol</strong>.</p>\n<blockquote>Common Mistake: thinking static routes update themselves.</blockquote>\n<figure><img src=\"/api/media/0d6f2a8e-4c1b-4f7e-9a3d-2b5c8e1f0a11/abababababababababababababababababababababababababababababababab.png\" alt=\"A routing table\"><figcaption>The <strong>routing table</strong> on R1.</figcaption></figure>",
       "checkLesson": [],
+      "checkNewLesson": [
+        "content between the <h1> and Overview — the lesson starts straight with <h2>Overview</h2>",
+        "the first <h2> must be \"Overview\", found \"Concept: Routing Table\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found \"Concept: Routing Table\", \"Concept: Static vs Dynamic\"",
+        "\"Concept: Routing Table\": name the topic by what it is about, with no \"Concept\" label",
+        "\"Concept: Static vs Dynamic\": name the topic by what it is about, with no \"Concept\" label"
+      ],
       "checkQuiz": [
         "disallowed tag <h3> — not in the quiz-guidelines allowlist",
         "disallowed tag <figure> — not in the quiz-guidelines allowlist",
@@ -87,7 +94,28 @@
         "bare \"Concept\" heading with no name — must be \"Concept: <Specific Name>\"",
         "standalone \"Exam Tips\" heading — contract says never emit this heading",
         "standalone \"Remember\" heading — contract says never emit this heading",
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Note: this is not a label but goes on and on for quite a whi...\""
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Note: this is not a label but goes on and on for quite a whi...\""
+      ],
+      "checkNewLesson": [
+        "disallowed tag <h4> — not in the html-output-contract allowlist",
+        "disallowed tag <span> — not in the html-output-contract allowlist",
+        "disallowed tag <script> — not in the html-output-contract allowlist",
+        "expected exactly one <h1> (lesson title), found 2",
+        "every picture must be exactly <figure><img src=\"...\" alt=\"...\"><figcaption>...</figcaption></figure>, and a <figure> holds nothing else",
+        "<img src=\"https://example.com/x.png\"> is not one of the slide pictures offered (none were offered)",
+        "<img src=\"https://example.com/x.png\"> has no alt text — say what the picture shows",
+        "<img src=\"slide-01-1.png\"> is not one of the slide pictures offered (none were offered)",
+        "found a heading deeper than h3 — contract caps headings at h3",
+        "bare \"Concept\" heading with no name — must be \"Concept: <Specific Name>\"",
+        "standalone \"Exam Tips\" heading — contract says never emit this heading",
+        "standalone \"Remember\" heading — contract says never emit this heading",
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Note: this is not a label but goes on and on for quite a whi...\"",
+        "content between the <h1> and Overview — the lesson starts straight with <h2>Overview</h2>",
+        "the first <h2> must be \"Overview\", found \"Concept\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found \"Concept\", \"Exam Tips\", \"Remember\"",
+        "\"Concept\": name the topic by what it is about, with no \"Concept\" label",
+        "\"Exam Tips\" is a bare label, not a topic — name the section by what it is about",
+        "\"Remember\" is a bare label, not a topic — name the section by what it is about"
       ],
       "checkQuiz": [
         "disallowed tag <h4> — not in the quiz-guidelines allowlist",
@@ -121,13 +149,235 @@
       ]
     },
     {
+      "name": "lesson-frame-valid",
+      "input": "<h1>Herzberg and Motivation</h1>\n<h2>Overview</h2>\n<p>Why some rewards motivate and others only stop complaints.</p>\n<ul><li>Tell hygiene factors from motivators.</li></ul>\n<h2>Herzberg's Two-Factor Theory</h2>\n<p>Satisfaction and dissatisfaction have <strong>different causes</strong>.</p>\n<h3>Hygiene Factors</h3>\n<ul><li>Pay</li><li>Working conditions</li></ul>\n<blockquote><strong>Key Idea:</strong> fixing pay removes unhappiness, not apathy.</blockquote>\n<h2>Applying the Theory at Work</h2>\n<p>Managers give recognition, not only raises.</p>\n<blockquote>Exam Tip: Q: is pay a motivator? A: no, a hygiene factor.</blockquote>\n<h2>Summary</h2>\n<ul><li><strong>Two factors:</strong> separate causes.</li><li><strong>At work:</strong> recognition motivates.</li></ul>\n<h2>Key Terms</h2>\n<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody><tr><td>Hygiene factor</td><td>Prevents dissatisfaction</td></tr></tbody></table>\n<h2>Check Yourself</h2>\n<p><strong>Q1.</strong> Name a motivator.</p>\n<blockquote>Answer: recognition.</blockquote>\n<p><strong>Q2.</strong> Is pay a motivator?</p>\n<blockquote>Answer: no.</blockquote>\n<p><strong>Q3.</strong> Why does a raise stop complaints?</p>\n<blockquote>Answer: it fixes a hygiene factor.</blockquote>\n<p><strong>Q4.</strong> Link the theory to practice.</p>\n<blockquote>Answer: recognise good work.</blockquote>",
+      "checkLesson": [],
+      "checkNewLesson": [],
+      "checkQuiz": [
+        "disallowed tag <h3> — not in the quiz-guidelines allowlist",
+        "found h3+ — quiz scheme is flat, one <h2> per question only",
+        "found an <h2> that isn't \"Q<n>. ...\" — every h2 must be a question heading",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 1",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 1",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 4"
+      ],
+      "extractHtml": "<h1>Herzberg and Motivation</h1>\n<h2>Overview</h2>\n<p>Why some rewards motivate and others only stop complaints.</p>\n<ul><li>Tell hygiene factors from motivators.</li></ul>\n<h2>Herzberg's Two-Factor Theory</h2>\n<p>Satisfaction and dissatisfaction have <strong>different causes</strong>.</p>\n<h3>Hygiene Factors</h3>\n<ul><li>Pay</li><li>Working conditions</li></ul>\n<blockquote><strong>Key Idea:</strong> fixing pay removes unhappiness, not apathy.</blockquote>\n<h2>Applying the Theory at Work</h2>\n<p>Managers give recognition, not only raises.</p>\n<blockquote>Exam Tip: Q: is pay a motivator? A: no, a hygiene factor.</blockquote>\n<h2>Summary</h2>\n<ul><li><strong>Two factors:</strong> separate causes.</li><li><strong>At work:</strong> recognition motivates.</li></ul>\n<h2>Key Terms</h2>\n<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody><tr><td>Hygiene factor</td><td>Prevents dissatisfaction</td></tr></tbody></table>\n<h2>Check Yourself</h2>\n<p><strong>Q1.</strong> Name a motivator.</p>\n<blockquote>Answer: recognition.</blockquote>\n<p><strong>Q2.</strong> Is pay a motivator?</p>\n<blockquote>Answer: no.</blockquote>\n<p><strong>Q3.</strong> Why does a raise stop complaints?</p>\n<blockquote>Answer: it fixes a hygiene factor.</blockquote>\n<p><strong>Q4.</strong> Link the theory to practice.</p>\n<blockquote>Answer: recognise good work.</blockquote>",
+      "titleOf": "Herzberg and Motivation",
+      "chunkTitle": "Herzberg and Motivation",
+      "chunks": [
+        {
+          "idx": 0,
+          "topic": "Overview",
+          "heading": "Overview",
+          "heading_index": 0,
+          "summary": "Why some rewards motivate and others only stop complaints. Tell hygiene factors from motivators.",
+          "keywords": "",
+          "body": "Why some rewards motivate and others only stop complaints. Tell hygiene factors from motivators.",
+          "html": "<p>Why some rewards motivate and others only stop complaints.</p>\n<ul><li>Tell hygiene factors from motivators.</li></ul>"
+        },
+        {
+          "idx": 1,
+          "topic": "Herzberg's Two-Factor Theory",
+          "heading": "Herzberg's Two-Factor Theory",
+          "heading_index": 0,
+          "summary": "Satisfaction and dissatisfaction have different causes .",
+          "keywords": "different causes",
+          "body": "Satisfaction and dissatisfaction have different causes .",
+          "html": "<p>Satisfaction and dissatisfaction have <strong>different causes</strong>.</p>"
+        },
+        {
+          "idx": 2,
+          "topic": "Herzberg's Two-Factor Theory",
+          "heading": "Hygiene Factors",
+          "heading_index": 0,
+          "summary": "Pay Working conditions Key Idea: fixing pay removes unhappiness, not apathy.",
+          "keywords": "Key Idea:",
+          "body": "Pay Working conditions Key Idea: fixing pay removes unhappiness, not apathy.",
+          "html": "<ul><li>Pay</li><li>Working conditions</li></ul>\n<blockquote><strong>Key Idea:</strong> fixing pay removes unhappiness, not apathy.</blockquote>"
+        },
+        {
+          "idx": 3,
+          "topic": "Applying the Theory at Work",
+          "heading": "Applying the Theory at Work",
+          "heading_index": 0,
+          "summary": "Managers give recognition, not only raises. Exam Tip: Q: is pay a motivator? A: no, a hygiene factor.",
+          "keywords": "",
+          "body": "Managers give recognition, not only raises. Exam Tip: Q: is pay a motivator? A: no, a hygiene factor.",
+          "html": "<p>Managers give recognition, not only raises.</p>\n<blockquote>Exam Tip: Q: is pay a motivator? A: no, a hygiene factor.</blockquote>"
+        },
+        {
+          "idx": 4,
+          "topic": "Summary",
+          "heading": "Summary",
+          "heading_index": 0,
+          "summary": "Two factors: separate causes. At work: recognition motivates.",
+          "keywords": "Two factors:, At work:",
+          "body": "Two factors: separate causes. At work: recognition motivates.",
+          "html": "<ul><li><strong>Two factors:</strong> separate causes.</li><li><strong>At work:</strong> recognition motivates.</li></ul>"
+        },
+        {
+          "idx": 5,
+          "topic": "Key Terms",
+          "heading": "Key Terms",
+          "heading_index": 0,
+          "summary": "Term Meaning Hygiene factor Prevents dissatisfaction",
+          "keywords": "",
+          "body": "Term Meaning Hygiene factor Prevents dissatisfaction",
+          "html": "<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody><tr><td>Hygiene factor</td><td>Prevents dissatisfaction</td></tr></tbody></table>"
+        },
+        {
+          "idx": 6,
+          "topic": "Check Yourself",
+          "heading": "Check Yourself",
+          "heading_index": 0,
+          "summary": "Q1. Name a motivator. Answer: recognition. Q2. Is pay a motivator? Answer: no. Q3. Why does a raise stop complaints? Answer: it fixes a hygiene factor. Q4. Link the theory to practice. Answer: recognise good work.",
+          "keywords": "Q1., Q2., Q3., Q4.",
+          "body": "Q1. Name a motivator. Answer: recognition. Q2. Is pay a motivator? Answer: no. Q3. Why does a raise stop complaints? Answer: it fixes a hygiene factor. Q4. Link the theory to practice. Answer: recognise good work.",
+          "html": "<p><strong>Q1.</strong> Name a motivator.</p>\n<blockquote>Answer: recognition.</blockquote>\n<p><strong>Q2.</strong> Is pay a motivator?</p>\n<blockquote>Answer: no.</blockquote>\n<p><strong>Q3.</strong> Why does a raise stop complaints?</p>\n<blockquote>Answer: it fixes a hygiene factor.</blockquote>\n<p><strong>Q4.</strong> Link the theory to practice.</p>\n<blockquote>Answer: recognise good work.</blockquote>"
+        }
+      ]
+    },
+    {
+      "name": "lesson-frame-violations",
+      "input": "<h1>Old Habits</h1>\n<p>Intro before the overview.</p>\n<h2>Concept: Routing</h2>\n<h3>How it Works</h3><p>a</p>\n<blockquote>Key Idea: one.</blockquote>\n<blockquote>Key Idea: two.</blockquote>\n<blockquote>Answer: misplaced.</blockquote>\n<h2>Gotcha</h2>\n<h3>How it Works</h3><p>b</p>\n<h2>Overview</h2>\n<h3>How   <em>it</em> Works</h3><p>c</p>\n<h2>Summary</h2>\n<ul><li>one</li></ul>\n<h2>Check Yourself</h2>\n<p><strong>Q1.</strong> Only one.</p>\n<blockquote>Answer: yes.</blockquote>\n<blockquote>Remember: stray.</blockquote>\n<h2>Key Terms</h2>\n<p>No table.</p>\n<h2>Summary</h2>",
+      "checkLesson": [],
+      "checkNewLesson": [
+        "content between the <h1> and Overview — the lesson starts straight with <h2>Overview</h2>",
+        "the first <h2> must be \"Overview\", found \"Concept: Routing\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found \"Check Yourself\", \"Key Terms\", \"Summary\"",
+        "\"Summary\" appears 2 times — it is one section of the frame",
+        "\"Concept: Routing\": name the topic by what it is about, with no \"Concept\" label",
+        "\"Gotcha\" is a bare label, not a topic — name the section by what it is about",
+        "the part heading \"how it works\" repeats 3 times — name each part by its own content instead of repeating one skeleton",
+        "\"Concept: Routing\": an Answer: callout belongs only in Check Yourself",
+        "\"Concept: Routing\": 2 Key Idea: callouts — at most one of each kind per section",
+        "Summary has 1 line(s) for 2 topic sections — one <li> per topic",
+        "Check Yourself holds only questions and their Answer: callouts",
+        "Check Yourself has 1 answered question(s) — four to six, each a <p> then an Answer: callout",
+        "Key Terms needs a <table> with a Term | Meaning header and one row per term",
+        "Summary has 0 line(s) for 2 topic sections — one <li> per topic"
+      ],
+      "checkQuiz": [
+        "disallowed tag <h3> — not in the quiz-guidelines allowlist",
+        "found h3+ — quiz scheme is flat, one <h2> per question only",
+        "found an <h2> that isn't \"Q<n>. ...\" — every h2 must be a question heading",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 3",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0",
+        "\"unknown question\": first callout must start with \"Reasoning:\"",
+        "\"unknown question\": second callout must start with \"Answer:\"",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0",
+        "\"unknown question\": expected exactly 2 callouts (Reasoning, Answer), found 0"
+      ],
+      "extractHtml": "<h1>Old Habits</h1>\n<p>Intro before the overview.</p>\n<h2>Concept: Routing</h2>\n<h3>How it Works</h3><p>a</p>\n<blockquote>Key Idea: one.</blockquote>\n<blockquote>Key Idea: two.</blockquote>\n<blockquote>Answer: misplaced.</blockquote>\n<h2>Gotcha</h2>\n<h3>How it Works</h3><p>b</p>\n<h2>Overview</h2>\n<h3>How   <em>it</em> Works</h3><p>c</p>\n<h2>Summary</h2>\n<ul><li>one</li></ul>\n<h2>Check Yourself</h2>\n<p><strong>Q1.</strong> Only one.</p>\n<blockquote>Answer: yes.</blockquote>\n<blockquote>Remember: stray.</blockquote>\n<h2>Key Terms</h2>\n<p>No table.</p>\n<h2>Summary</h2>",
+      "titleOf": "Old Habits",
+      "chunkTitle": "Old Habits",
+      "chunks": [
+        {
+          "idx": 0,
+          "topic": "Overview",
+          "heading": "Overview",
+          "heading_index": 0,
+          "summary": "Intro before the overview.",
+          "keywords": "",
+          "body": "Intro before the overview.",
+          "html": "<p>Intro before the overview.</p>"
+        },
+        {
+          "idx": 1,
+          "topic": "Concept: Routing",
+          "heading": "How it Works",
+          "heading_index": 0,
+          "summary": "a Key Idea: one. Key Idea: two. Answer: misplaced.",
+          "keywords": "",
+          "body": "a Key Idea: one. Key Idea: two. Answer: misplaced.",
+          "html": "<p>a</p>\n<blockquote>Key Idea: one.</blockquote>\n<blockquote>Key Idea: two.</blockquote>\n<blockquote>Answer: misplaced.</blockquote>"
+        },
+        {
+          "idx": 2,
+          "topic": "Gotcha",
+          "heading": "How it Works",
+          "heading_index": 1,
+          "summary": "b",
+          "keywords": "",
+          "body": "b",
+          "html": "<p>b</p>"
+        },
+        {
+          "idx": 3,
+          "topic": "Overview",
+          "heading": "How it Works",
+          "heading_index": 2,
+          "summary": "c",
+          "keywords": "",
+          "body": "c",
+          "html": "<p>c</p>"
+        },
+        {
+          "idx": 4,
+          "topic": "Summary",
+          "heading": "Summary",
+          "heading_index": 0,
+          "summary": "one",
+          "keywords": "",
+          "body": "one",
+          "html": "<ul><li>one</li></ul>"
+        },
+        {
+          "idx": 5,
+          "topic": "Check Yourself",
+          "heading": "Check Yourself",
+          "heading_index": 0,
+          "summary": "Q1. Only one. Answer: yes. Remember: stray.",
+          "keywords": "Q1.",
+          "body": "Q1. Only one. Answer: yes. Remember: stray.",
+          "html": "<p><strong>Q1.</strong> Only one.</p>\n<blockquote>Answer: yes.</blockquote>\n<blockquote>Remember: stray.</blockquote>"
+        },
+        {
+          "idx": 6,
+          "topic": "Key Terms",
+          "heading": "Key Terms",
+          "heading_index": 0,
+          "summary": "No table.",
+          "keywords": "",
+          "body": "No table.",
+          "html": "<p>No table.</p>"
+        }
+      ]
+    },
+    {
+      "name": "lesson-frame-empty",
+      "input": "<h1>No Sections</h1>",
+      "checkLesson": [],
+      "checkNewLesson": [
+        "the first <h2> must be \"Overview\", found \"none\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found none",
+        "no topic section between Overview and Summary"
+      ],
+      "checkQuiz": [],
+      "extractHtml": "<h1>No Sections</h1>",
+      "titleOf": "No Sections",
+      "chunkTitle": "No Sections",
+      "chunks": []
+    },
+    {
       "name": "quiz-valid",
       "input": "<h1>Routing Quiz</h1>\n<h2>Q1. What does a router do?</h2>\n<ol><li>Forwards packets</li><li>Prints pages</li></ol>\n<blockquote>Reasoning: routers forward between networks.</blockquote>\n<blockquote><strong>Answer:</strong> 1</blockquote>\n<h2>Q2. Which route wins?</h2>\n<blockquote>Reasoning: longest match.</blockquote>\n<blockquote>Answer: the most specific</blockquote>",
       "checkLesson": [
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Reasoning: routers forward between networks....\"",
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Answer: 1...\"",
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Reasoning: longest match....\"",
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Answer: the most specific...\""
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: routers forward between networks....\"",
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: longest match....\""
+      ],
+      "checkNewLesson": [
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: routers forward between networks....\"",
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: longest match....\"",
+        "the first <h2> must be \"Overview\", found \"Q1. What does a router do?\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found \"Q1. What does a router do?\", \"Q2. Which route wins?\"",
+        "\"Q1. What does a router do?\": an Answer: callout belongs only in Check Yourself",
+        "\"Q2. Which route wins?\": an Answer: callout belongs only in Check Yourself"
       ],
       "checkQuiz": [],
       "extractHtml": "<h1>Routing Quiz</h1>\n<h2>Q1. What does a router do?</h2>\n<ol><li>Forwards packets</li><li>Prints pages</li></ol>\n<blockquote>Reasoning: routers forward between networks.</blockquote>\n<blockquote><strong>Answer:</strong> 1</blockquote>\n<h2>Q2. Which route wins?</h2>\n<blockquote>Reasoning: longest match.</blockquote>\n<blockquote>Answer: the most specific</blockquote>",
@@ -160,9 +410,16 @@
       "name": "quiz-violations",
       "input": "<h1>Bad Quiz</h1>\n<h2>Q1. First</h2>\n<blockquote>Answer: wrong order</blockquote>\n<blockquote>Reasoning: second</blockquote>\n<h2>Q3. Skipped two</h2>\n<blockquote>Reasoning: only one</blockquote>\n<h2>Summary</h2>\n<h3>Deep</h3>\n<figure><img src=\"/api/media/0d6f2a8e-4c1b-4f7e-9a3d-2b5c8e1f0a11/abababababababababababababababababababababababababababababababab.png\" alt=\"x\"><figcaption>c</figcaption></figure>",
       "checkLesson": [
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Answer: wrong order...\"",
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Reasoning: second...\"",
-        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember: \"Reasoning: only one...\""
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: second...\"",
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: only one...\""
+      ],
+      "checkNewLesson": [
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: second...\"",
+        "callout doesn't start with one of Key Idea, Common Mistake, Exam Tip, Remember, Answer: \"Reasoning: only one...\"",
+        "the first <h2> must be \"Overview\", found \"Q1. First\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found \"Q1. First\", \"Q3. Skipped two\", \"Summary\"",
+        "\"Q1. First\": an Answer: callout belongs only in Check Yourself",
+        "Summary has 0 line(s) for 2 topic sections — one <li> per topic"
       ],
       "checkQuiz": [
         "disallowed tag <h3> — not in the quiz-guidelines allowlist",
@@ -219,6 +476,13 @@
       "checkLesson": [
         "expected exactly one <h1> (lesson title), found 0"
       ],
+      "checkNewLesson": [
+        "expected exactly one <h1> (lesson title), found 0",
+        "content between the <h1> and Overview — the lesson starts straight with <h2>Overview</h2>",
+        "the first <h2> must be \"Overview\", found \"none\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found none",
+        "no topic section between Overview and Summary"
+      ],
       "checkQuiz": [
         "expected exactly one <h1> (quiz title), found 0"
       ],
@@ -254,6 +518,13 @@
       "checkLesson": [
         "expected exactly one <h1> (lesson title), found 0"
       ],
+      "checkNewLesson": [
+        "expected exactly one <h1> (lesson title), found 0",
+        "content between the <h1> and Overview — the lesson starts straight with <h2>Overview</h2>",
+        "the first <h2> must be \"Overview\", found \"none\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found none",
+        "no topic section between Overview and Summary"
+      ],
       "checkQuiz": [
         "expected exactly one <h1> (quiz title), found 0"
       ],
@@ -277,6 +548,12 @@
       "name": "reply-h1-no-close",
       "input": "<h1>Never closed",
       "checkLesson": [],
+      "checkNewLesson": [
+        "content between the <h1> and Overview — the lesson starts straight with <h2>Overview</h2>",
+        "the first <h2> must be \"Overview\", found \"none\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found none",
+        "no topic section between Overview and Summary"
+      ],
       "checkQuiz": [],
       "extractHtml": null,
       "titleOf": "",
@@ -298,6 +575,11 @@
       "name": "unicode-long",
       "input": "Intro text before any heading, with &nbsp;spaces&nbsp; and an &AMP; entity.\n<h1>การกำหนดเส้นทาง — Routing 🚀</h1>\n<p>เราเตอร์ส่งต่อแพ็กเก็ตระหว่างเครือข่าย เราเตอร์ส่งต่อแพ็กเก็ตระหว่างเครือข่าย เราเตอร์ส่งต่อแพ็กเก็ตระหว่างเครือข่าย เราเตอร์ส่งต่อแพ็กเก็ตระหว่างเครือข่าย เราเตอร์ส่งต่อแพ็กเก็ตระหว่างเครือข่าย เราเตอร์ส่งต่อแพ็กเก็ตระหว่างเครือข่าย This sentence ends here. Another clause without an end Another clause without an end Another clause without an end Another clause without an end Another clause without an end </p>\n<H2 ID=\"x\">Upper Case Heading</H2>\n<p>Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Word Final.</p>\n<h3>Unclosed heading\n<p>Still the same section? <strong>Alpha</strong> <strong>alpha</strong> <code>Beta</code> <strong>xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</strong> <strong>  </strong></p>\n<h3>Keywords</h3>\n<p><strong>term0</strong> <strong>term1</strong> <strong>term2</strong> <strong>term3</strong> <strong>term4</strong> <strong>term5</strong> <strong>term6</strong> <strong>term7</strong> <strong>term8</strong> <strong>term9</strong> <strong>term10</strong> <strong>term11</strong> <strong>term12</strong> <strong>term13</strong> <strong>term14</strong> <strong>term15</strong> <strong>term16</strong> <strong>term17</strong> <strong>term18</strong> <strong>term19</strong> <code>multi\nline</code> <strong>nested <code>inner</code> outer</strong></p>\n<h2>Empty</h2>\n<h2>Last</h2><p>Done 🎉.</p>",
       "checkLesson": [],
+      "checkNewLesson": [
+        "content between the <h1> and Overview — the lesson starts straight with <h2>Overview</h2>",
+        "the first <h2> must be \"Overview\", found \"Empty\"",
+        "the lesson must end with the <h2> sections Summary, Key Terms, Check Yourself, in that order — found \"Empty\", \"Last\""
+      ],
       "checkQuiz": [
         "disallowed tag <h3> — not in the quiz-guidelines allowlist",
         "found h3+ — quiz scheme is flat, one <h2> per question only",

@@ -61,6 +61,55 @@ const fixtures = {
 <img src="https://example.com/x.png" alt="">
 <figure><img src="slide-01-1.png" alt="x"><figcaption>cap</figcaption><p>extra</p></figure>`,
 
+  "lesson-frame-valid": `<h1>Herzberg and Motivation</h1>
+<h2>Overview</h2>
+<p>Why some rewards motivate and others only stop complaints.</p>
+<ul><li>Tell hygiene factors from motivators.</li></ul>
+<h2>Herzberg's Two-Factor Theory</h2>
+<p>Satisfaction and dissatisfaction have <strong>different causes</strong>.</p>
+<h3>Hygiene Factors</h3>
+<ul><li>Pay</li><li>Working conditions</li></ul>
+<blockquote><strong>Key Idea:</strong> fixing pay removes unhappiness, not apathy.</blockquote>
+<h2>Applying the Theory at Work</h2>
+<p>Managers give recognition, not only raises.</p>
+<blockquote>Exam Tip: Q: is pay a motivator? A: no, a hygiene factor.</blockquote>
+<h2>Summary</h2>
+<ul><li><strong>Two factors:</strong> separate causes.</li><li><strong>At work:</strong> recognition motivates.</li></ul>
+<h2>Key Terms</h2>
+<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody><tr><td>Hygiene factor</td><td>Prevents dissatisfaction</td></tr></tbody></table>
+<h2>Check Yourself</h2>
+<p><strong>Q1.</strong> Name a motivator.</p>
+<blockquote>Answer: recognition.</blockquote>
+<p><strong>Q2.</strong> Is pay a motivator?</p>
+<blockquote>Answer: no.</blockquote>
+<p><strong>Q3.</strong> Why does a raise stop complaints?</p>
+<blockquote>Answer: it fixes a hygiene factor.</blockquote>
+<p><strong>Q4.</strong> Link the theory to practice.</p>
+<blockquote>Answer: recognise good work.</blockquote>`,
+
+  "lesson-frame-violations": `<h1>Old Habits</h1>
+<p>Intro before the overview.</p>
+<h2>Concept: Routing</h2>
+<h3>How it Works</h3><p>a</p>
+<blockquote>Key Idea: one.</blockquote>
+<blockquote>Key Idea: two.</blockquote>
+<blockquote>Answer: misplaced.</blockquote>
+<h2>Gotcha</h2>
+<h3>How it Works</h3><p>b</p>
+<h2>Overview</h2>
+<h3>How   <em>it</em> Works</h3><p>c</p>
+<h2>Summary</h2>
+<ul><li>one</li></ul>
+<h2>Check Yourself</h2>
+<p><strong>Q1.</strong> Only one.</p>
+<blockquote>Answer: yes.</blockquote>
+<blockquote>Remember: stray.</blockquote>
+<h2>Key Terms</h2>
+<p>No table.</p>
+<h2>Summary</h2>`,
+
+  "lesson-frame-empty": `<h1>No Sections</h1>`,
+
   "quiz-valid": `<h1>Routing Quiz</h1>
 <h2>Q1. What does a router do?</h2>
 <ol><li>Forwards packets</li><li>Prints pages</li></ol>
@@ -108,6 +157,7 @@ for (const [name, input] of Object.entries(fixtures)) {
     name,
     input,
     checkLesson: validate.checkLesson(input),
+    checkNewLesson: validate.checkNewLesson(input),
     checkQuiz: validate.checkQuiz(input),
     extractHtml: html,
     titleOf: validate.titleOf(input),

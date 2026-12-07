@@ -33,6 +33,10 @@ const PASS_THROUGH = new Set([
 // error. Drop it; it carries no visible content.
 const TABLE_STRUCTURE = new Set(["table", "thead", "tbody", "tr"]);
 
+// The sub-sections every concept repeated in a lesson saved before the
+// current frame (docs/html-output-contract.md, "Lesson frame").
+const OLD_SUBHEADING = /^(How it Works|Example|Gotcha)$/i;
+
 function parseVizAs<T>(el: HTMLElement): T | null {
   try {
     return JSON.parse(el.textContent ?? "{}") as T;
@@ -114,13 +118,15 @@ function nodeToReact(node: Node, key: number): ReactNode {
     return <blockquote key={key}>{childrenToReact(el)}</blockquote>;
   }
 
-  // Major sections — Overview, every "Concept: …", Summary — get the section
-  // size. A Concept drops the word "Concept" on screen (it stays in the DOM,
-  // visually hidden, so a search hit still finds the heading by its full text).
+  // Every <h2> is a major section, except the sub-headings lessons saved
+  // under the old per-concept scheme repeated inside each concept (How it
+  // Works, Example, Gotcha). An old "Concept: …" drops the word "Concept" on
+  // screen (it stays in the DOM, visually hidden, so a search hit still finds
+  // the heading by its full text).
   if (tag === "h2") {
     const text = (el.textContent ?? "").trim();
     const concept = /^Concept:/.test(text);
-    const major = concept || /^(Overview|Summary)$/i.test(text);
+    const major = concept || !OLD_SUBHEADING.test(text);
     if (concept) {
       const rest = text.replace(/^Concept:\s*/, "");
       return (
