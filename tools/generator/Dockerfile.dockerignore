@@ -1,6 +1,6 @@
 # Used instead of the root .dockerignore when building tools/generator/Dockerfile.
 # The context is the repository root; only the generator's source and the
-# template docs it reads at run time go in.
+# docs and command files it reads at run time go in.
 *
 !tools/generator/go.mod
 !tools/generator/go.sum
@@ -11,3 +11,6 @@ tools/generator/internal/it/
 !docs/html-output-contract.md
 !docs/lesson-template.md
 !docs/quiz-guidelines.md
+!docs/cheatsheet-guidelines.md
+!.claude/commands/lect.md
+!.claude/commands/sheet.md

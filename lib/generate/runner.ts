@@ -19,6 +19,7 @@ import { existsSync, readFileSync } from "fs";
 import { rm, writeFile } from "fs/promises";
 import path from "path";
 import { checkLesson, checkNewLesson, checkQuiz, extractHtml } from "./validate";
+import { blockPerLine } from "../sheet/sections";
 import { saveGenerated, savePictures, type SavedDoc } from "./save";
 import { extractSlideImages, imageIndex, IMAGE_EXT, type SlideImage } from "./media";
 import { placePictures, parsePlacements } from "./place";
@@ -690,10 +691,4 @@ export function stopJob(id: string, userId: string): boolean {
   // own status check skips spawning it once its turn comes, so there is no
   // process to kill yet, just the queue slot to give up.
   return true;
-}
-
-// One block per line: Read cuts very long lines, and a lesson is often stored
-// as one.
-export function blockPerLine(html: string): string {
-  return html.replace(/(<(?:h[1-6]|p|li|tr|table|ul|ol|pre|blockquote|div|figure)[\s>])/g, "\n$1");
 }

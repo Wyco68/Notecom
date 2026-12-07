@@ -11,7 +11,7 @@ export interface Billing {
   plans: Plan[];
   /** card payments are set up on this server */
   stripe: boolean;
-  /** this server can work slide pictures and cheatsheets itself */
+  /** jobs can be worked: on the VPS generator, or by this server with its key */
   serverRuns: boolean;
 }
 

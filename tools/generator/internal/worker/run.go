@@ -8,9 +8,10 @@ import (
 	"regexp"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"notecom/generator/internal/ai"
+	"notecom/generator/internal/jsstr"
+	"notecom/generator/internal/sheet"
 	"notecom/generator/internal/source"
 	"notecom/generator/internal/store"
 	"notecom/generator/internal/uploads"
@@ -20,6 +21,7 @@ import (
 var (
 	uuidRE   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	folderRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+	docIDRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
 )
 
 type outcome int
@@ -43,10 +45,24 @@ type failure struct{ msg string }
 
 func (f *failure) Error() string { return f.msg }
 
-// docState is what a lesson or quiz job keeps on its row between AI calls.
-type docState struct {
+// jobState is what a job keeps on its row between AI calls: the
+// conversation in progress, and how far a cheatsheet step has got.
+type jobState struct {
 	Started bool  `json:"started,omitempty"`
 	Write   *conv `json:"write,omitempty"`
+	Edit    *conv `json:"edit,omitempty"`
+	Place   *conv `json:"place,omitempty"`
+
+	// cheatsheets: the chapter it is on, the one last announced, the sheet a
+	// writing job started, its notes so far, the sheet as an edit found it,
+	// findings so far, and whether a review answer was asked for again
+	I         int      `json:"i,omitempty"`
+	Announced *int     `json:"announced,omitempty"`
+	DocKey    string   `json:"docKey,omitempty"`
+	Notes     []string `json:"notes,omitempty"`
+	Before    *string  `json:"before,omitempty"`
+	Total     int      `json:"total,omitempty"`
+	Retried   bool     `json:"retried,omitempty"`
 }
 
 // conv is one ask → check → fix conversation: the last reply and the fix
@@ -58,9 +74,41 @@ type conv struct {
 	Partial string `json:"partial,omitempty"`
 }
 
+// params is a job's params: built by the app from a checked request, but
+// readers can call notes_enqueue_job with anything, so badParams checks
+// every value before it reaches a query, a file name or a prompt.
 type params struct {
-	Folder  string           `json:"folder"`
-	Uploads []uploads.Upload `json:"uploads"`
+	Folder  string               `json:"folder"`
+	Uploads []uploads.Upload     `json:"uploads"`
+	DocKey  *string              `json:"docKey"`
+	Spec    json.RawMessage      `json:"spec"`
+	Order   []int                `json:"order"`
+	Request *string              `json:"request"`
+	History []sheet.Message      `json:"history"`
+	AddRefs []sheet.Ref          `json:"addRefs"`
+	Media   []uploads.MediaToken `json:"media"`
+
+	spec    sheet.Spec // Spec, decoded
+	specRaw any        // Spec as JSON values, as a stored sheet keeps it
+	bad     bool       // the params didn't decode
+}
+
+func decodeParams(raw []byte) params {
+	var p params
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return params{bad: true}
+	}
+	var keys map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &keys)
+	if v, ok := keys["docKey"]; ok && string(v) == "null" {
+		p.bad = true
+	}
+	if len(p.Spec) > 0 && string(p.Spec) != "null" {
+		if json.Unmarshal(p.Spec, &p.spec) != nil || json.Unmarshal(p.Spec, &p.specRaw) != nil {
+			p.bad = true
+		}
+	}
+	return p
 }
 
 // run is one job being worked on.
@@ -80,7 +128,7 @@ type run struct {
 	// while a call streams.
 	mu      sync.Mutex
 	log     []string
-	state   docState
+	state   jobState
 	status  string
 	result  *store.Result
 	tokIn   int64
@@ -90,15 +138,22 @@ type run struct {
 	isLost  bool
 	writeMu sync.Mutex // orders progress writes by when they were taken
 
-	key   string
-	parts []ai.Part
+	key     string
+	upload  []byte    // the first upload, read once per job
+	parts   []ai.Part // and as message parts
+	srcRead []ai.Part // every upload as message parts (cheatsheets)
 }
 
 func newRun(w *Worker, job *store.Job, msg Msg) *run {
 	call, cancel := context.WithCancel(context.Background())
+	label := ai.Service(job.Service).Label()
+	if w.HouseKey != "" {
+		// What the app calls a run on the reader's plan (lib/billing/labels.ts).
+		label = "Notecom"
+	}
 	r := &run{
 		w: w, job: job, msg: msg,
-		label:  ai.Service(job.Service).Label(),
+		label:  label,
 		call:   call,
 		cancel: cancel,
 		log:    append([]string(nil), job.Log...),
@@ -107,7 +162,7 @@ func newRun(w *Worker, job *store.Job, msg Msg) *run {
 		tokIn:  job.TokensIn,
 		tokOut: job.TokensOut,
 	}
-	_ = json.Unmarshal(job.Params, &r.params)
+	r.params = decodeParams(job.Params)
 	if len(job.State) > 0 {
 		_ = json.Unmarshal(job.State, &r.state)
 	}
@@ -123,11 +178,12 @@ func (r *run) stopping() bool {
 	}
 }
 
-// badParams re-checks the row: it is the only thing the worker goes by.
+// badParams re-checks the row: it is the only thing the worker goes by
+// (lib/jobs/params.ts, plus the tokens only a VPS job carries).
 func (r *run) badParams() string {
 	p := r.params
-	if r.job.Kind != "lesson" && r.job.Kind != "quiz" {
-		return "kind"
+	if p.bad {
+		return "params"
 	}
 	if !ai.Service(r.job.Service).Valid() {
 		return "service"
@@ -135,15 +191,115 @@ func (r *run) badParams() string {
 	if !folderRE.MatchString(p.Folder) {
 		return "folder"
 	}
-	if len(p.Uploads) != 1 {
+	if len(p.Uploads) > 5 {
 		return "uploads"
 	}
-	u := p.Uploads[0]
-	n := utf8.RuneCountInString(u.Name)
-	if !uploads.OwnPath(r.job.OwnerID, u.Path) || n < 1 || n > 200 || !uploads.ValidToken(u.Token) {
-		return "uploads"
+	for _, u := range p.Uploads {
+		n := jsstr.Len(u.Name)
+		if !uploads.OwnPath(r.job.OwnerID, u.Path) || n < 1 || n > 200 || !uploads.ValidToken(u.Token) {
+			return "uploads"
+		}
+	}
+	docKey := p.DocKey != nil && docIDRE.MatchString(*p.DocKey)
+	switch r.job.Kind {
+	case "lesson", "quiz":
+		if len(p.Uploads) != 1 {
+			return "uploads"
+		}
+	case "pictures":
+		if len(p.Uploads) != 1 || !docKey || len(p.Media) > 24 {
+			return "pictures"
+		}
+		for _, m := range p.Media {
+			if !uploads.MediaFileRE.MatchString(m.File) || !uploads.ValidToken(m.Token) {
+				return "pictures"
+			}
+		}
+	case "sheet-write":
+		if !validSpec(p) || !validOrder(p.Order) || (p.DocKey != nil && !docKey) {
+			return "sheet"
+		}
+	case "sheet-review":
+		if !validSpec(p) || !validOrder(p.Order) || !docKey {
+			return "sheet"
+		}
+	case "sheet-edit":
+		if !validSpec(p) || !docKey || p.Request == nil || jsstr.Len(*p.Request) > 12_000 || jsstr.Trim(*p.Request) == "" ||
+			!validHistory(p.History) || !validRefs(p.AddRefs) {
+			return "sheet"
+		}
+	default:
+		return "kind"
 	}
 	return ""
+}
+
+func validSpec(p params) bool {
+	s := p.spec
+	_, layout := sheet.Layouts[s.Layout]
+	return p.specRaw != nil &&
+		s.From >= 0 && s.From <= 9999 &&
+		// At most 40 chapters, the app's limit when a sheet is made: the
+		// range is also what every step sends the model.
+		s.To >= s.From && s.To <= min(s.From+39, 9999) &&
+		s.Pages >= 0 && s.Pages <= sheet.MaxPages &&
+		layout &&
+		(s.Columns == nil || (*s.Columns >= sheet.MinColumns && *s.Columns <= sheet.MaxColumns)) &&
+		jsstr.Len(s.Title) <= 200 &&
+		validRefs(s.Extra)
+}
+
+func validRefs(refs []sheet.Ref) bool {
+	if len(refs) > 40 {
+		return false
+	}
+	for _, r := range refs {
+		if (r.Kind != "lesson" && r.Kind != "quiz") || !docIDRE.MatchString(r.ID) || jsstr.Len(r.Title) > 300 {
+			return false
+		}
+	}
+	return true
+}
+
+func validOrder(order []int) bool {
+	if len(order) == 0 || len(order) > 40 {
+		return false
+	}
+	for _, n := range order {
+		if n < 0 || n > 9999 {
+			return false
+		}
+	}
+	return true
+}
+
+func validHistory(h []sheet.Message) bool {
+	if len(h) > 500 {
+		return false
+	}
+	for _, m := range h {
+		if (m.Role != "user" && m.Role != "assistant") || jsstr.Len(m.Text) > 100_000 {
+			return false
+		}
+	}
+	return true
+}
+
+// step is one AI call's worth of the job.
+func (r *run) step() error {
+	switch r.job.Kind {
+	case "lesson", "quiz":
+		return r.documentStep()
+	case "pictures":
+		return r.picturesStep()
+	case "sheet-write":
+		return r.sheetWriteStep()
+	case "sheet-edit":
+		return r.sheetEditStep()
+	case "sheet-review":
+		return r.sheetReviewStep()
+	}
+	return fmt.Errorf("no step for kind %q", r.job.Kind)
 }
 
 func (r *run) say(lines ...string) {
@@ -213,6 +369,15 @@ func (r *run) save(status string, stepDone bool) error {
 	return err
 }
 
+// holding runs fn with progress writes held off. A save that also records
+// the job's result or state runs in it: otherwise a heartbeat could take its
+// snapshot before that save and write it after, over what the save wrote.
+func (r *run) holding(fn func() error) error {
+	r.writeMu.Lock()
+	defer r.writeMu.Unlock()
+	return fn()
+}
+
 // beat renews the lease and the message's ack wait until stop is closed.
 func (r *run) beat(stop <-chan struct{}, wg *sync.WaitGroup) {
 	defer wg.Done()
@@ -263,7 +428,7 @@ func (r *run) work() outcome {
 			return r.handBack()
 		}
 		stepDone := false
-		err := r.documentStep()
+		err := r.step()
 		switch {
 		case err == nil:
 			stepDone = true
@@ -351,11 +516,16 @@ func (r *run) explain(err error) string {
 		return "Failed: " + ferr.msg + "."
 	case errors.Is(err, store.ErrNotWritable):
 		return "Failed: you can no longer write to this folder. Nothing was saved."
+	case errors.Is(err, store.ErrGone):
+		return "Failed: the document is no longer in the folder. Nothing was saved."
+	case errors.As(err, new(uploads.Refused)):
+		return "Failed: " + uploads.Refused{}.Error() + "."
 	}
 	r.w.Log.Error("step failed", "job", r.job.ID, "err", err)
 	return "Failed on the server. Nothing more was saved — try again."
 }
 
+// explainAI is lib/jobs/context.ts explain.
 func explainAI(err *ai.Error, label string) string {
 	detail := ""
 	if err.Message != "" {
@@ -363,9 +533,9 @@ func explainAI(err *ai.Error, label string) string {
 	}
 	switch err.Kind {
 	case ai.KindAuth:
-		return fmt.Sprintf("%s didn't accept the key%s. Check it in the Generate dialog.", label, detail)
+		return fmt.Sprintf("%s couldn't start the AI service%s. Try again later.", label, detail)
 	case ai.KindRate:
-		return fmt.Sprintf("%s says the rate limit or quota is used up. Wait a bit, then try again.%s", label, detail)
+		return fmt.Sprintf("%s is busy or this run hit its limit%s. Wait a bit, then try again.", label, detail)
 	case ai.KindBadRequest:
 		return fmt.Sprintf("%s refused the request%s.", label, detail)
 	case ai.KindRefused:
@@ -412,19 +582,31 @@ func (r *run) apiKey() (string, error) {
 	return key, nil
 }
 
-// source is the upload as message parts, read once per job.
+// readUpload is the job's first upload, read once per job.
+func (r *run) readUpload() ([]byte, error) {
+	if r.upload != nil {
+		return r.upload, nil
+	}
+	ctx, cancel := context.WithTimeout(r.call, 3*time.Minute)
+	defer cancel()
+	data, err := r.w.Uploads.Read(ctx, r.job.OwnerID, r.params.Uploads[0])
+	if err != nil {
+		return nil, err
+	}
+	r.upload = data
+	return data, nil
+}
+
+// source is the first upload as message parts, read once per job.
 func (r *run) source() ([]ai.Part, error) {
 	if r.parts != nil {
 		return r.parts, nil
 	}
-	ctx, cancel := context.WithTimeout(r.call, 3*time.Minute)
-	defer cancel()
-	u := r.params.Uploads[0]
-	data, err := r.w.Uploads.Read(ctx, r.job.OwnerID, u)
+	data, err := r.readUpload()
 	if err != nil {
 		return nil, err
 	}
-	parts, err := source.Parts(u.Name, data)
+	parts, err := source.Parts(r.params.Uploads[0].Name, data)
 	if err != nil {
 		return nil, err
 	}
@@ -432,12 +614,51 @@ func (r *run) source() ([]ai.Part, error) {
 	return parts, nil
 }
 
-// ask makes one AI call with the reader's key. keep is given the reply so far
-// before each heartbeat saves, so a call cut short can be continued.
+// uploadParts is every upload as message parts, each after a line naming
+// it, read once per job (a cheatsheet's added slides).
+func (r *run) uploadParts() ([]ai.Part, error) {
+	if r.srcRead != nil || len(r.params.Uploads) == 0 {
+		return r.srcRead, nil
+	}
+	var out []ai.Part
+	for _, u := range r.params.Uploads {
+		ctx, cancel := context.WithTimeout(r.call, 3*time.Minute)
+		data, err := r.w.Uploads.Read(ctx, r.job.OwnerID, u)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		parts, err := source.Parts(u.Name, data)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ai.Text(fmt.Sprintf("Uploaded source %q:", u.Name)))
+		out = append(out, parts...)
+	}
+	r.srcRead = out
+	return out, nil
+}
+
+// ask makes one AI call, counted against the job's ceiling first (migration
+// 0040's notes_gen_ai_call: a job past it stops here). keep is given the
+// reply so far before each heartbeat saves, so a call cut short can be
+// continued.
 func (r *run) ask(system string, turns []ai.Turn, keep func(sofar string)) (*ai.Result, error) {
 	key, err := r.apiKey()
 	if err != nil {
 		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(r.call, 20*time.Second)
+	ok, err := r.w.Store.AICall(ctx, r.job)
+	cancel()
+	if errors.Is(err, store.ErrNotHeld) {
+		return nil, errLost
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, &ai.Error{Kind: ai.KindRate, Message: "this run has used all the AI calls one generation may make"}
 	}
 	r.mu.Lock()
 	r.keep, r.sofar = keep, ""

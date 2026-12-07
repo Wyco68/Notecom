@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { startSheetWrite } from "@/lib/generate/sheet";
-import { sectionsOf } from "@/lib/generate/sheet";
+import { sectionsOf } from "@/lib/sheet/sections";
 import { writeSheetInputs } from "@/lib/sheet/inputs";
 import { openStoredSheet } from "@/lib/sheet/stored";
 

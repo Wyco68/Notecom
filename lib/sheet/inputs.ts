@@ -10,6 +10,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { listFolderDocs, loadDoc, readMedia } from "@/lib/vault/store";
 import type { SourceRef } from "./layout";
+import { addedFile, chapterFile, lessonPictures } from "./sections";
 
 const DOC_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
@@ -44,7 +45,7 @@ export async function writeSheetInputs(
     const { html, title } = await loadDoc(folder, l.id, "lesson");
     const file = path.join(dir, `ch${String(l.seq).padStart(2, "0")}.html`);
     const pictures = await writePictures(dir, html);
-    await writeFile(file, `<!-- chapter ${l.seq} -->\n${pictures}<h1>${l.seq}. ${escapeText(title)}</h1>\n${blockPerLine(html)}\n`);
+    await writeFile(file, chapterFile(l.seq, title, html, pictures));
     chapters.push({ seq: l.seq, path: file });
   }
 
@@ -57,7 +58,7 @@ export async function writeSheetInputs(
       const { html, title } = await loadDoc(folder, ref.id, ref.kind);
       // Named by position only: nothing from the ref reaches the path.
       const file = path.join(dir, `added-${i + 1}.html`);
-      await writeFile(file, `<!-- ${ref.kind}: ${escapeText(title)} -->\n<h1>${escapeText(title)}</h1>\n${blockPerLine(html)}\n`);
+      await writeFile(file, addedFile(ref.kind, title, html));
       docs.push({ ref: { ...ref, title }, path: file });
     } catch {
       // Deleted or no longer readable: the sheet goes on without it.
@@ -69,26 +70,20 @@ export async function writeSheetInputs(
 /** Kept for the start route's name; a sheet's first write has no added docs. */
 export const writeChapters = (folder: string, from: number, to: number) => writeSheetInputs(folder, from, to);
 
-// One block per line: Read cuts very long lines, and a lesson is often stored
-// as one.
-function blockPerLine(html: string): string {
-  return html.replace(/(<(?:h[1-6]|p|li|tr|table|ul|ol|pre|blockquote|div|figure)[\s>])/g, "\n$1");
-}
-
 /**
- * The slide pictures a chapter shows, as files the run can look at, and a
- * comment for the chapter file saying which file is which picture. The run
- * places a picture on the sheet by the lesson's own src; it only opens the
- * file to judge whether the picture earns its space.
+ * The slide pictures a chapter shows, as files the run can look at, and the
+ * "src = file" lines its chapter file names them with. The run places a
+ * picture on the sheet by the lesson's own src; it only opens the file to
+ * judge whether the picture earns its space.
  */
-async function writePictures(dir: string, html: string): Promise<string> {
-  const srcs = new Set([...html.matchAll(/<img\s[^>]*\bsrc="(\/api\/media\/[^"]+)"/g)].map((m) => m[1]));
-  if (!srcs.size) return "";
+async function writePictures(dir: string, html: string): Promise<string[]> {
+  const srcs = lessonPictures(html);
+  if (!srcs.length) return [];
   await mkdir(path.join(dir, "pictures"), { recursive: true });
   // All at once: one by one, a picture-rich chapter took a minute to fetch
   // before the run could even start.
   const lines = await Promise.all(
-    [...srcs].map(async (src) => {
+    srcs.map(async (src) => {
       const media = await readMedia(src);
       if (!media) return null;
       const file = path.join(dir, "pictures", src.split("/").pop()!);
@@ -96,10 +91,5 @@ async function writePictures(dir: string, html: string): Promise<string> {
       return `${src} = ${file}`;
     })
   );
-  const found = lines.filter((l): l is string => l !== null);
-  return found.length ? `<!-- slide pictures (src = file to look at):\n${found.join("\n")}\n-->\n` : "";
-}
-
-function escapeText(s: string): string {
-  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+  return lines.filter((l): l is string => l !== null);
 }

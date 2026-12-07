@@ -1,6 +1,6 @@
-# The generator (tools/generator): one static Go binary plus the four template
-# docs its prompts are built from. Build from the repository root, so the
-# docs can be copied in:
+# The generator (tools/generator): one static Go binary plus the docs and
+# command files its prompts are built from. Build from the repository root, so
+# they can be copied in:
 #
 #   docker build -f tools/generator/Dockerfile -t notecom-generator .
 #
@@ -20,8 +20,9 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # for the AI services and Supabase are included.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/generator /generator
-COPY docs/teaching-guidelines.md docs/html-output-contract.md docs/lesson-template.md docs/quiz-guidelines.md /app/docs/
-ENV DOCS_DIR=/app/docs HEALTH_ADDR=:8080
+COPY docs/teaching-guidelines.md docs/html-output-contract.md docs/lesson-template.md docs/quiz-guidelines.md docs/cheatsheet-guidelines.md /app/docs/
+COPY .claude/commands/lect.md .claude/commands/sheet.md /app/commands/
+ENV DOCS_DIR=/app/docs COMMANDS_DIR=/app/commands HEALTH_ADDR=:8080
 USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=6s --start-period=20s --retries=3 CMD ["/generator", "-healthcheck"]
 ENTRYPOINT ["/generator"]
