@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { rateLimit } from "@/lib/http/rate-limit";
+import { challenge, OPEN_CORS, readAccessToken } from "@/lib/oauth/access";
 
 // Single choke point for one rule: notes are for signed-in people. Every page
 // and API route matched below needs a Supabase session; without one a page
 // redirects to sign-in and an API answers 401. `/api/auth/collab` is the one
 // exception — sign-up/sign-in/reset, which is how a session is obtained in
-// the first place. `/api/auth` and `/api/auth/stream` are a different thing
+// the first place — together with the connector's endpoints (`/api/mcp`,
+// `/api/oauth/*`), whose credential is a bearer token they check themselves
+// (lib/oauth). `/api/auth` and `/api/auth/stream` are a different thing
 // entirely (the local Claude Code CLI's own login, lib/auth/cli.ts) and are
 // gated like everything else: nothing about starting, cancelling or reading
 // that flow needs to be reachable by someone with no Notecom account at all,
@@ -94,52 +98,10 @@ async function verifiedUserId(req: NextRequest): Promise<string | null> {
   return data.user?.id ?? null;
 }
 
-/* --- rate limiting ---------------------------------------------------------
- *
- * In-memory, per-Edge-isolate sliding-fixed-window counters. The honest
- * caveat: Vercel's Edge Network runs many isolates across regions, each with
- * its own copy of `buckets`, and a cold start resets one to empty — this is
- * NOT a distributed guarantee, and a determined attacker spreading requests
- * across edge locations sees a higher effective ceiling than the numbers
- * below imply. It still meaningfully throttles the common case (a single
- * script or browser hammering one endpoint from one connection, which lands
- * on the same warm isolate), costs nothing, and needs no new infrastructure —
- * this app has no Redis/KV provisioned. A guaranteed-global limit needs
- * Vercel KV or Upstash and a deliberate decision to add that dependency.
- */
-
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
-
-// Bounded so a flood of distinct identities (spoofed IPs hitting
-// unauthenticated routes) can't grow this without limit between cold starts —
-// FIFO eviction of the oldest tracked key once full, not a full clear, so
-// well-behaved callers already mid-window don't get an unearned reset.
-const MAX_TRACKED_KEYS = 5000;
-const buckets = new Map<string, Bucket>();
-
-/** `null` when the request is within budget; otherwise seconds until reset. */
-function rateLimit(key: string, limit: number, windowMs: number): number | null {
-  const now = Date.now();
-  const existing = buckets.get(key);
-  if (!existing || existing.resetAt <= now) {
-    if (buckets.size >= MAX_TRACKED_KEYS) {
-      const oldest = buckets.keys().next().value;
-      if (oldest !== undefined) buckets.delete(oldest);
-    }
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return null;
-  }
-  existing.count++;
-  return existing.count > limit ? Math.ceil((existing.resetAt - now) / 1000) : null;
-}
-
-function tooManyRequests(retryAfterSeconds: number) {
+function tooManyRequests(retryAfterSeconds: number, headers: Record<string, string> = {}) {
   return NextResponse.json(
     { error: "too many requests — try again shortly" },
-    { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } }
+    { status: 429, headers: { ...headers, "Retry-After": String(retryAfterSeconds) } }
   );
 }
 
@@ -198,6 +160,20 @@ const MEDIA_LIMIT = 600;
 const GENERAL_LIMIT = 60;
 const GENERAL_WINDOW_MS = 60_000;
 
+// The connector (app/api/mcp, lib/oauth). Registration, tokens and revoking
+// carry no session yet, so by address — generous, because every claude.ai
+// reader's refreshes come from Anthropic's few addresses. The MCP endpoint is
+// by reader: an agent reading a course makes a burst of calls (list, search,
+// every part of every document), so a larger budget than a page's.
+const OAUTH_LIMIT = 60;
+const OAUTH_WINDOW_MS = 10 * 60_000;
+const MCP_LIMIT = 120;
+
+// Endpoints whose only credential is a token in a header (or none yet). They
+// read no cookie, so a cross-site request can forge nothing there, and browser
+// MCP clients such as the Inspector must be able to call them.
+const BEARER_PATHS = new Set(["/api/mcp", "/api/oauth/register", "/api/oauth/token", "/api/oauth/revoke"]);
+
 // Paths that need a signed-in session — everything else this middleware now
 // runs on (every page and API route except Next's own static asset pipeline,
 // per the matcher below) gets the CSP nonce and general rate limit but no
@@ -233,6 +209,7 @@ export async function middleware(req: NextRequest) {
   const fetchSite = req.headers.get("sec-fetch-site");
   if (
     path.startsWith("/api/") &&
+    !BEARER_PATHS.has(path) &&
     !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
     (fetchSite === "cross-site" || fetchSite === "same-site")
   ) {
@@ -256,9 +233,42 @@ export async function middleware(req: NextRequest) {
     return withCsp(NextResponse.next({ request: { headers } }));
   };
 
-  if (path === "/api/auth/collab") {
+  // The connector's consent step checks the emailed code: the sign-in budget,
+  // shared with /api/auth/collab (whose password step the same page calls), so
+  // a second door doesn't double the guesses.
+  if (path === "/api/auth/collab" || path === "/api/oauth/authorize") {
     const retryAfter = rateLimit(`auth:${ip}`, AUTH_LIMIT, AUTH_WINDOW_MS);
     if (retryAfter !== null) return withCsp(tooManyRequests(retryAfter));
+    return next();
+  }
+
+  if (path === "/api/oauth/register" || path === "/api/oauth/token" || path === "/api/oauth/revoke") {
+    const retryAfter = rateLimit(`oauth:${ip}`, OAUTH_LIMIT, OAUTH_WINDOW_MS);
+    if (retryAfter !== null) return withCsp(tooManyRequests(retryAfter, OPEN_CORS));
+    return next();
+  }
+
+  // The MCP endpoint's credential is its bearer token, not a cookie: read it
+  // here (a decryption, no network) to budget by reader, and send a client
+  // without one to the resource metadata that starts its sign-in.
+  if (path === "/api/mcp") {
+    if (req.method === "OPTIONS") return next();
+    const access = await readAccessToken(req.headers.get("authorization"), req.nextUrl.origin);
+    if (!access) {
+      const retryAfter = rateLimit(`anon:${ip}`, GENERAL_LIMIT, GENERAL_WINDOW_MS);
+      if (retryAfter !== null) return withCsp(tooManyRequests(retryAfter, OPEN_CORS));
+      return withCsp(
+        NextResponse.json(
+          { error: "invalid_token" },
+          {
+            status: 401,
+            headers: { ...OPEN_CORS, "WWW-Authenticate": challenge(req.nextUrl.origin, req.headers.has("authorization")) },
+          }
+        )
+      );
+    }
+    const retryAfter = rateLimit(`mcp:${access.sub}`, MCP_LIMIT, GENERAL_WINDOW_MS);
+    if (retryAfter !== null) return withCsp(tooManyRequests(retryAfter, OPEN_CORS));
     return next();
   }
 

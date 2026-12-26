@@ -42,6 +42,8 @@ const nextConfig = {
   outputFileTracingIncludes: {
     "/api/jobs": ["./docs/*.md", "./.claude/commands/*.md"],
     "/api/jobs/[id]/run": ["./docs/*.md", "./.claude/commands/*.md"],
+    // The connector's notecom_lesson_rules reads the lesson docs.
+    "/api/mcp": ["./docs/*.md"],
   },
   experimental: {
     optimizePackageImports: ["framer-motion"],

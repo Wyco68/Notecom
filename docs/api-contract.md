@@ -263,6 +263,29 @@ starts Next on a free port chosen at launch (`desktop/src/lib.rs`). Without a
 matching entry Supabase ignores `redirectTo` and sends the user to the
 project's Site URL instead, so recovery would land in another app.
 
+## The connector (`/api/mcp`, `/api/oauth/*`)
+
+The Notecom MCP tools for claude.ai and the phone app, signed in with OAuth
+2.1. The app is its own authorization server, and every token is sealed, not
+stored. Design: [architecture.md](architecture.md), "The connector". All of
+these need `MCP_TOKEN_SECRET`, and answer 501 (metadata: 404) without it.
+None reads a cookie. Except for the consent step, they answer CORS with `*`.
+
+| Endpoint | Method | Body/params | Response |
+|---|---|---|---|
+| `/.well-known/oauth-protected-resource[/api/mcp]` | GET | — | RFC 9728 metadata: `resource` (`<origin>/api/mcp`), `authorization_servers: [<origin>]` |
+| `/.well-known/oauth-authorization-server` | GET | — | RFC 8414 metadata: the endpoints below, `code` only, S256 only, auth methods `none` / `client_secret_post` / `client_secret_basic` |
+| `/api/oauth/register` | POST | RFC 7591 JSON: `redirect_uris` (1–10: https, loopback http, or a reverse-domain app scheme), `client_name`, `token_endpoint_auth_method` | `201` with `client_id` (the sealed registration) and `client_secret` when one was asked for; `400 invalid_redirect_uri` / `invalid_client_metadata` |
+| `/oauth/authorize` | GET (page) | `response_type=code`, `client_id`, `redirect_uri`, `code_challenge` + `S256`, `state`, `resource?`, `scope?` | Consent page. An unknown client or unregistered `redirect_uri` is shown, never redirected to; any other fault redirects back with `error` (`unsupported_response_type`, `invalid_request`, `invalid_target`). "Don't connect" redirects with `access_denied` |
+| `/api/oauth/authorize` | POST | `{ email, token, request }` — the emailed code after the password step (`/api/auth/collab` `password`), and the page's query string | `{ redirect }` to the client with `code`, `state`, `iss`; `401` wrong or expired code. Same-origin only; shares the sign-in rate limit |
+| `/api/oauth/token` | POST | form: `grant_type=authorization_code` (`code`, `code_verifier`, `redirect_uri?`, `resource?`) or `refresh_token` (`refresh_token`), plus `client_id` (and the secret, if registered with one) | `{ access_token, token_type: "Bearer", expires_in, refresh_token }`, `no-store`. `401 invalid_client`, `400 invalid_grant` / `unsupported_grant_type` / `invalid_target` |
+| `/api/oauth/revoke` | POST | form: `token`, `client_id` | `200` always (RFC 7009); a token of this client signs its Supabase session out |
+| `/api/mcp` | POST | MCP JSON-RPC, `Authorization: Bearer <access token>` | Streamable HTTP, stateless, JSON replies. `401` with `WWW-Authenticate: Bearer resource_metadata=…` when the token is missing, bad, expired or for another resource. A tool call over its hourly limit gets a tool result with `isError` |
+| `/api/mcp` | GET, DELETE | — | `405`: no stream and no session to end |
+
+Tools: `tools/notecom-mcp/src/tools.ts` and `library.ts`, every one but the two
+that read files on the reader's machine. Rate limits: architecture.md.
+
 ## Claude Code sign-in (`/api/auth`)
 
 Drives the local CLI's own auth so an expired session can be fixed from the

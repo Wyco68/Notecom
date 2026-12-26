@@ -17,6 +17,7 @@ import path from "path";
 import { promisify } from "util";
 import { extractSlideImages, imageIndex, readZip, type SlideImage } from "@/lib/generate/media";
 import { convertLegacyOffice, isLegacyOffice } from "@/lib/generate/convert";
+import { splitParts } from "./parts";
 
 const run = promisify(execFile);
 
@@ -28,8 +29,6 @@ const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
 const SKIP_DIRS = new Set(["node_modules", ".git", "Telegram Desktop", "__pycache__"]);
 const MAX_DEPTH = 4;
 const MAX_FILES = 2000;
-/** One part of a converted file: about 10k tokens, well inside a tool result. */
-export const PART_CHARS = 40_000;
 
 // --- finding ------------------------------------------------------------------
 
@@ -248,32 +247,6 @@ function findMarkitdown(): string {
   const found = candidates.find((c) => existsSync(c));
   if (!found) throw new Error("markitdown is not installed (pip install 'markitdown[all]', or set MARKITDOWN_BIN)");
   return found;
-}
-
-/** Splits at slide/page markers, then blank lines; never inside a line. */
-export function splitParts(markdown: string, limit = PART_CHARS): string[] {
-  if (markdown.length <= limit) return [markdown];
-  const blocks = markdown.split(/(?=^<!-- Slide number: \d+ -->)|(?=\f)|(?<=\n\n)/m);
-  const parts: string[] = [];
-  let cur = "";
-  for (const block of blocks) {
-    if (cur && cur.length + block.length > limit) {
-      parts.push(cur);
-      cur = "";
-    }
-    if (block.length > limit) {
-      // One enormous slide or paragraph: cut at line ends.
-      for (const line of block.split(/(?<=\n)/)) {
-        if (cur && cur.length + line.length > limit) {
-          parts.push(cur);
-          cur = "";
-        }
-        cur += line;
-      }
-    } else cur += block;
-  }
-  if (cur) parts.push(cur);
-  return parts;
 }
 
 const sources = new Map<string, Source>();
