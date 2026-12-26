@@ -1,0 +1,16 @@
+{
+  "name": "notecom-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx --tsconfig tsconfig.json src/server.ts",
+    "login": "tsx --tsconfig tsconfig.json src/login.ts",
+    "logout": "tsx --tsconfig tsconfig.json src/login.ts --logout"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  }
+}

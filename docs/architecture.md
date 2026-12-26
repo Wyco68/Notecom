@@ -296,6 +296,37 @@ they are ported.
   capabilities, memory-capped). The image is built in CI and pulled; see
   `tools/generator/README.md`.
 
+## The Notecom MCP server: a Claude Code session files lessons (2026-12)
+
+`tools/notecom-mcp` is a stdio MCP server that gives the reader's own Claude
+agents (Claude Code in any project, and desktop app chats) their Notecom
+library. Agents read it as the source of truth for course work: they list
+folders and documents, search by section through `lib/search/search.ts`, and
+read documents as Markdown. They also manage it through the data layer's own
+functions (`lib/vault/store.ts` and `lib/collab/folders.ts`, with RLS deciding
+who may rename, share or delete). And they can do what a `/lect` run does, on
+files the session chooses.
+It finds lecture files in `~/Downloads` and reads each one whole (markitdown
+text in parts of about 10k tokens, never summarised, plus its slide pictures).
+Claude writes the lesson in the session, and the server saves it. The save
+is the app's filing half of a run, imported unchanged: `checkNewLesson`, then
+`saveGenerated` through `lib/vault/store.ts`. A failed check comes back as a
+list and nothing is saved.
+
+- **As the reader, under RLS.** Its `tsconfig.json` maps
+  `@/lib/supabase/server` to its own client: the anon key plus a session from
+  `npm run login`. That login is the app's own sign-in (password, then the
+  emailed code), typed by the reader in a terminal. The session is kept in
+  `~/.config/notecom/mcp-session.json` (mode 600). There is no service key, and
+  the data layer runs exactly as it does in a route handler.
+- **No generation in the server.** It makes no AI call. The lesson is written
+  by the reader's own Claude Code session on their own subscription, as with
+  the CLI runner.
+- **Files.** The only files it writes are that session file and a staging
+  copy of each source and its pictures under `~/.cache/notecom-mcp/`, which
+  the CLI runner's temp dir does too. The copy is removed once its lesson is
+  saved.
+
 ## Cheatsheets: stored, built in steps that save as they go (2026-10)
 
 `/sheet` is a third generation run, started from the sidebar's Cheatsheet
