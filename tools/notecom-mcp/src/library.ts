@@ -18,14 +18,9 @@ import {
   updateFolderSettings,
 } from "@/lib/collab/folders";
 import type { FolderSummary } from "@/lib/collab/types";
+import { error, guard, text, type Host, type Result } from "./host";
 import { htmlToMarkdown } from "./markdown";
-import { splitParts } from "./sources";
-import { APP_URL } from "./supabase";
-
-type Result = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; isError?: boolean };
-type Guard = <A>(fn: (args: A) => Promise<Result>) => (args: A) => Promise<Result>;
-const text = (t: string): Result => ({ content: [{ type: "text", text: t }] });
-const error = (t: string): Result => ({ content: [{ type: "text", text: t }], isError: true });
+import { splitParts } from "./parts";
 
 const KIND = z.enum(["lesson", "quiz", "sheet"]).describe("lesson, quiz or sheet (cheatsheet)");
 const ROLE = z.enum(["editor", "viewer"]);
@@ -38,15 +33,19 @@ async function folderBySlug(slug: string): Promise<FolderSummary> {
   return found;
 }
 
-export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: () => Promise<Result | null>) {
+const READ = { readOnlyHint: true, openWorldHint: false } as const;
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+const DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
+
+export function registerLibraryTools(server: McpServer, host: Host) {
   const authed = <A>(fn: (args: A) => Promise<Result>) =>
-    guard<A>(async (args) => (await signedIn()) ?? fn(args));
+    guard<A>(async (args) => (await host.signedIn()) ?? fn(args));
 
   // --- reading ---------------------------------------------------------------
 
   server.registerTool(
     "notecom_list_folders",
-    { description: "Every Notecom folder the user belongs to (own and shared): slug, name, your role, visibility, document count." },
+    { description: "Every Notecom folder the user belongs to (own and shared): slug, name, your role, visibility, document count.", annotations: READ },
     authed(async () => {
       const folders = await myFolders();
       if (!folders.length) return text("No folders yet.");
@@ -62,6 +61,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
     {
       description: "The lessons, quizzes and cheatsheets in a folder, in order, with the ids notecom_read_document takes.",
       inputSchema: { folder: z.string().describe("Folder slug") },
+      annotations: READ,
     },
     authed(async ({ folder }) => {
       const docs = await listFolderDocs(folder);
@@ -83,10 +83,11 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
         format: z.enum(["markdown", "html"]).optional(),
         part: z.number().int().min(1).optional(),
       },
+      annotations: READ,
     },
     authed(async ({ folder, id, kind, format, part }) => {
       const doc = await loadDoc(folder, id, (kind ?? "lesson") as Kind);
-      const body = format === "html" ? doc.html : htmlToMarkdown(doc.html, APP_URL);
+      const body = format === "html" ? doc.html : htmlToMarkdown(doc.html, host.appUrl);
       const parts = splitParts(body);
       const n = part ?? 1;
       if (n > parts.length) return error(`This document has only ${parts.length} part(s).`);
@@ -100,6 +101,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
     {
       description: "A picture from a document, by its stored address (the /api/media/... path in notecom_read_document's output), as an image you can look at or reuse in slides.",
       inputSchema: { src: z.string().describe("/api/media/<folder id>/<file>") },
+      annotations: READ,
     },
     authed(async ({ src }) => {
       const path = src.replace(/^https?:\/\/[^/]+/, "");
@@ -120,6 +122,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
         kind: z.enum(["lesson", "quiz"]).optional(),
         limit: z.number().int().min(1).max(50).optional().describe("Default 15"),
       },
+      annotations: READ,
     },
     authed(async ({ query, folder, kind, limit }) => {
       const { results } = await search({ q: query, folder, kind, limit: limit ?? 15 });
@@ -137,6 +140,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
     {
       description: "Who a folder is shared with, and their roles.",
       inputSchema: { folder: z.string().describe("Folder slug") },
+      annotations: READ,
     },
     authed(async ({ folder }) => {
       const f = await folderBySlug(folder);
@@ -155,6 +159,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
     {
       description: "Change a folder's display name (owner only). Its slug stays the same.",
       inputSchema: { folder: z.string().describe("Folder slug"), name: z.string().min(1).max(80) },
+      annotations: WRITE,
     },
     authed(async ({ folder, name }) => {
       await renameFolder(folder, name);
@@ -171,6 +176,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
         visibility: z.enum(["public", "private"]).optional(),
         description: z.string().max(500).nullable().optional(),
       },
+      annotations: DESTRUCTIVE,
     },
     authed(async ({ folder, visibility, description }) => {
       const f = await folderBySlug(folder);
@@ -185,6 +191,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
     {
       description: "Delete a folder and every document in it (owner only). Only when the user has asked for this folder to be deleted, in their own words.",
       inputSchema: { folder: z.string().describe("Folder slug"), confirm_name: z.string().describe("The folder's slug again, as a guard against deleting the wrong one") },
+      annotations: DESTRUCTIVE,
     },
     authed(async ({ folder, confirm_name }) => {
       if (confirm_name !== folder) return error("confirm_name must repeat the folder slug exactly.");
@@ -200,6 +207,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
     {
       description: "Change a lesson's, quiz's or cheatsheet's title (editors and owners). Its id stays the same, and later saves keep the new title.",
       inputSchema: { folder: z.string(), id: z.string(), kind: KIND.optional(), title: z.string().min(1).max(200) },
+      annotations: WRITE,
     },
     authed(async ({ folder, id, kind, title }) => {
       await renameDoc(folder, id, (kind ?? "lesson") as Kind, title.trim());
@@ -212,6 +220,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
     {
       description: "Delete one lesson, quiz or cheatsheet (editors and owners); the rest are renumbered. Only when the user has asked for it.",
       inputSchema: { folder: z.string(), id: z.string(), kind: KIND.optional() },
+      annotations: DESTRUCTIVE,
     },
     authed(async ({ folder, id, kind }) => {
       const k = (kind ?? "lesson") as Kind;
@@ -231,6 +240,7 @@ export function registerLibraryTools(server: McpServer, guard: Guard, signedIn: 
         username: z.string().min(1).describe("Their Notecom username, without @"),
         role: ROLE.optional().describe("For invite and set_role; default viewer"),
       },
+      annotations: DESTRUCTIVE,
     },
     authed(async ({ folder, action, username, role }) => {
       const f = await folderBySlug(folder);
