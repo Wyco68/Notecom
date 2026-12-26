@@ -25,6 +25,7 @@ tsconfig.tsbuildinfo
 
 # Next.js web app
 /node_modules/
+tools/notecom-mcp/node_modules/
 /.next/
 .env.local
 
