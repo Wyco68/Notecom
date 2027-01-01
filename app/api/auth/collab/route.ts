@@ -131,7 +131,22 @@ export async function POST(req: NextRequest) {
         email,
         options: { shouldCreateUser: false },
       });
-      if (otp.error) return bad("could not send the verification code", 502);
+      if (otp.error) {
+        console.error("[auth] sign-in code failed:", otp.error.status, otp.error.code, otp.error.message);
+        // Supabase sends one email a minute per account. Signing in again
+        // inside that minute (a reload, Back, a reopened app) is refused even
+        // though the code already sent still works, so the reader goes on to
+        // the code step and is told how long until a new one can go out. Only
+        // the per-account wait names its seconds; the project's hourly email
+        // cap shares the same error code but means no email went out.
+        const wait = /after (\d+) seconds?/i.exec(otp.error.message ?? "");
+        if (otp.error.status === 429 && wait) {
+          return NextResponse.json({ ok: true, factor: "email", retryAfter: Number(wait[1]) });
+        }
+        return otp.error.status === 429
+          ? bad("too many emails have been sent — wait a while and try again", 429)
+          : bad("we couldn't email your code right now — try again in a minute", 502);
+      }
       return NextResponse.json({ ok: true, factor: "email" });
     }
 

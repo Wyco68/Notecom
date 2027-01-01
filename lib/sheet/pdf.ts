@@ -15,8 +15,9 @@ import { spawn, type ChildProcess } from "child_process";
 // globSync is Node 22+; on an older runtime the cache lookup just finds nothing.
 import { existsSync, globSync, readFileSync } from "fs";
 import { mkdtemp, rm, writeFile } from "fs/promises";
-import { homedir, tmpdir } from "os";
+import { tmpdir } from "os";
 import path from "path";
+import { homeDir } from "@/lib/home";
 
 const RENDER_TIMEOUT_MS = 60_000;
 
@@ -45,7 +46,7 @@ export function findBrowser(): string | null {
   } else if (process.platform === "darwin") {
     for (const app of ["Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser"]) {
       candidates.push(`/Applications/${app}.app/Contents/MacOS/${app}`);
-      candidates.push(path.join(homedir(), `Applications/${app}.app/Contents/MacOS/${app}`));
+      candidates.push(path.join(homeDir(), `Applications/${app}.app/Contents/MacOS/${app}`));
     }
   } else {
     for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
@@ -69,7 +70,7 @@ export function findBrowser(): string | null {
     "ms-playwright/chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell*",
     "ms-playwright/chromium-*/chrome-*/chrome",
   ]) {
-    const base = process.platform === "darwin" ? path.join(homedir(), "Library", "Caches") : path.join(homedir(), ".cache");
+    const base = process.platform === "darwin" ? path.join(homeDir(), "Library", "Caches") : path.join(homeDir(), ".cache");
     try {
       candidates.push(...globSync(path.join(base, pattern)).sort().reverse());
     } catch {
@@ -81,7 +82,7 @@ export function findBrowser(): string | null {
 
 /** The reader's Downloads folder (XDG-aware on Linux), falling back to home. */
 export function downloadsDir(): string {
-  const home = homedir();
+  const home = homeDir();
   if (process.platform === "linux") {
     const conf = path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "user-dirs.dirs");
     try {

@@ -225,7 +225,7 @@ belongs on a release, not every push.
 **[.github/workflows/release.yml](../.github/workflows/release.yml)** — runs
 on a `v*.*.*` tag push (or manually via `workflow_dispatch` against an
 existing tag). Builds the installer on all three OSes (Windows NSIS+MSI,
-macOS universal DMG, Linux AppImage+deb) and attaches them to a GitHub
+a macOS DMG each for Apple Silicon and Intel, Linux AppImage+deb) and attaches them to a GitHub
 Release named after the tag, with auto-generated release notes. Each tag is
 its own release, so older versions stay downloadable — nothing is
 overwritten by a newer tag. This only works because release builds resolve

@@ -24,7 +24,7 @@ export class CollabAuthError extends Error {
 export async function collabAuth(
   action: CollabAction,
   payload: Record<string, unknown>
-): Promise<void> {
+): Promise<{ retryAfter?: number }> {
   const res = await fetch("/api/auth/collab", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -34,6 +34,14 @@ export async function collabAuth(
     const data = await res.json().catch(() => ({}));
     throw new CollabAuthError(data.error || `request failed (${res.status})`, data.code);
   }
+  return res.json().catch(() => ({}));
+}
+
+/** Shown on the code step when no new email went out because one was sent
+ *  within the last minute (`retryAfter` from the `password` action). */
+export function recentCodeNotice(retryAfter?: number): string | null {
+  if (!retryAfter) return null;
+  return `We emailed you less than a minute ago, so use the code from that email. If you don't have one, go back and sign in again in ${retryAfter} second${retryAfter === 1 ? "" : "s"}.`;
 }
 
 /** A relative next-path is safe to redirect to; anything else falls back to
