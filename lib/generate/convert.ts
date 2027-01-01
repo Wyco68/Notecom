@@ -15,9 +15,9 @@ import { execFile, spawn } from "child_process";
 import { randomUUID } from "crypto";
 import { existsSync } from "fs";
 import { copyFile, mkdir, readFile, rm, rmdir, writeFile } from "fs/promises";
-import { homedir } from "os";
 import path from "path";
 import { pathToFileURL } from "url";
+import { homeDir } from "@/lib/home";
 
 const CONVERT_TIMEOUT_MS = 3 * 60_000;
 const LEGACY: Record<string, string> = { ".ppt": "pptx", ".doc": "docx", ".xls": "xlsx" };
@@ -59,7 +59,7 @@ export async function convertLegacyOffice(file: string, shownName: string): Prom
     throw new Error(`${shownName} is an old ${ext} file the app can't read: ${advice}, or install LibreOffice so the app can convert it`);
   }
 
-  const root = path.join(homedir(), "Notecom-convert");
+  const root = path.join(homeDir(), "Notecom-convert");
   const work = path.join(root, randomUUID());
   await mkdir(work, { recursive: true });
   try {
@@ -101,7 +101,7 @@ export async function rasterizeVectors(items: Array<{ key: string; data: Buffer;
   const soffice = findSoffice();
   if (!items.length || !soffice) return out;
 
-  const root = path.join(homedir(), "Notecom-convert");
+  const root = path.join(homeDir(), "Notecom-convert");
   const work = path.join(root, randomUUID());
   await mkdir(work, { recursive: true });
   try {
