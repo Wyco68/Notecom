@@ -229,6 +229,10 @@ export async function middleware(req: NextRequest) {
   const next = (extra?: Record<string, string>): NextResponse => {
     const headers = new Headers(req.headers);
     headers.set(NONCE_HEADER, nonce);
+    // Next.js takes the nonce for its own inline scripts from the REQUEST's CSP
+    // header. Its own server copies the response header across; Vercel doesn't,
+    // and then every script is blocked and the page stays blank.
+    headers.set("Content-Security-Policy", csp);
     if (extra) for (const [k, v] of Object.entries(extra)) headers.set(k, v);
     return withCsp(NextResponse.next({ request: { headers } }));
   };
