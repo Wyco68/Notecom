@@ -1,5 +1,5 @@
 // The reader's own sidebar organisation: groups of folders, and folders hidden
-// from the sidebar (supabase/migrations/0037). A view preference of one reader
+// from the sidebar (supabase/migrations/0037), or whole groups hidden (0041). A view preference of one reader
 // — it moves, hides or deletes nothing for anyone else.
 //
 // The tree speaks in folder slugs and merges same-slug folders into one row
@@ -13,6 +13,8 @@ import { createClient } from "@/lib/supabase/server";
 export interface SidebarGroup {
   id: string;
   name: string;
+  /** Listed under Hidden, with its folders still inside. */
+  hidden: boolean;
 }
 
 export interface SidebarPrefs {
@@ -43,7 +45,7 @@ function fail(message: string, status: number, cause?: { message?: string; code?
 export async function readSidebar(): Promise<SidebarPrefs> {
   const supabase = await createClient();
   const [groups, prefs] = await Promise.all([
-    supabase.from("notes_folder_groups").select("id,name").order("name"),
+    supabase.from("notes_folder_groups").select("id,name,hidden").order("name"),
     supabase
       .from("notes_folder_prefs")
       .select("group_id,hidden,notes_folders!inner(slug,deleted)")
@@ -79,22 +81,30 @@ export async function createGroup(name: unknown): Promise<SidebarGroup> {
   const { data, error } = await supabase
     .from("notes_folder_groups")
     .insert({ name: cleanName(name) })
-    .select("id,name")
+    .select("id,name,hidden")
     .single();
   if (error?.code === "23505") fail("you already have a group with that name", 400);
   if (error || !data) fail("couldn't create the group", 502, error ?? undefined);
   return data as SidebarGroup;
 }
 
-export async function renameGroup(id: string, name: unknown): Promise<void> {
+/** Renames the group, hides or shows it, or both. */
+export async function updateGroup(id: string, patch: { name?: unknown; hidden?: unknown }): Promise<void> {
+  const change: { name?: string; hidden?: boolean } = {};
+  if (patch.name !== undefined) change.name = cleanName(patch.name);
+  if (patch.hidden !== undefined) {
+    if (typeof patch.hidden !== "boolean") fail("hidden must be true or false", 400);
+    change.hidden = patch.hidden;
+  }
+  if (!Object.keys(change).length) fail("nothing to change", 400);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("notes_folder_groups")
-    .update({ name: cleanName(name) })
+    .update(change)
     .eq("id", id)
     .select("id");
   if (error?.code === "23505") fail("you already have a group with that name", 400);
-  if (error) fail("couldn't rename the group", 502, error);
+  if (error) fail("couldn't change the group", 502, error);
   if (!data?.length) fail("group not found", 404);
 }
 

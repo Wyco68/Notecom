@@ -225,7 +225,7 @@ Existing tables are extended in preference to new ones.
 | `notes_folder_invitations` | owner → user direction |
 | `notes_folder_join_requests` | user → owner direction |
 | `notes_ai_keys` | *(inert since 0039)* readers' encrypted AI keys from before plans; nothing writes or reads it but the generator's fallback |
-| `notes_folder_groups` | a reader's own named groups of folders for their sidebar (0037). Own rows only, all four commands |
+| `notes_folder_groups` | a reader's own named groups of folders for their sidebar (0037), each shown or `hidden` (0041). Own rows only, all four commands |
 | `notes_folder_prefs` | where a reader keeps a folder they can see: a group of theirs, hidden, or neither (0037). Own rows only; insert/update require `notes_can_read_folder` and a group of their own. A view preference — it changes nothing for anyone else |
 | `notes_folder_links` | invite links (0038): one live code per folder and role. Managers read; only the link RPCs write |
 | `notes_plans` | what can be bought (0039): monthly generations, price label, Stripe Price. Readable by everyone signed in, written only in SQL |
