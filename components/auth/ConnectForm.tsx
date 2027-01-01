@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import AuthShell, { AuthFootLink } from "@/components/auth/AuthShell";
-import { collabAuth } from "@/lib/auth/collab";
+import { collabAuth, recentCodeNotice } from "@/lib/auth/collab";
 
 // The connector's consent step (app/oauth/authorize): what is asking, where it
 // returns to, what it may do — then the app's own sign-in, password first and
@@ -32,13 +32,15 @@ export default function ConnectForm({
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function submitPassword() {
     if (!email.trim() || !password) return;
     setBusy(true);
     setError(null);
     try {
-      await collabAuth("password", { email: email.trim(), password });
+      const { retryAfter } = await collabAuth("password", { email: email.trim(), password });
+      setNotice(recentCodeNotice(retryAfter));
       setStep("code");
     } catch (err: any) {
       setError(err.message);
@@ -172,6 +174,11 @@ export default function ConnectForm({
             aria-label="Emailed code"
             className="ui-field mb-3 text-center font-mono text-lg tracking-[0.3em]"
           />
+          {notice && (
+            <p role="status" className="mb-3 text-xs text-muted">
+              {notice}
+            </p>
+          )}
           {error && (
             <p role="alert" className="mb-3 text-xs text-danger">
               {error}

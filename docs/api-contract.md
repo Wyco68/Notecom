@@ -246,7 +246,7 @@ link must be opened in the browser that requested it.
 | Endpoint | Method | Body | Response |
 |---|---|---|---|
 | `/api/auth/collab` | POST | `{ action: "signup", email, password }` | `{ ok, factor: "signup" }` — creates the account, emails a confirm code. `409 { error, code: "email_taken" }` when the email is already registered — Supabase ships zero `identities` on a repeat signup instead of an error, so no code goes out and the client redirects to sign-in rather than leave the reader on a code screen waiting for an email that never comes |
-| `/api/auth/collab` | POST | `{ action: "password", email, password }` | `{ ok, factor: "email" }` — verifies the password (no session), emails a login code; `401` on bad creds |
+| `/api/auth/collab` | POST | `{ action: "password", email, password }` | `{ ok, factor: "email" }` — verifies the password (no session), emails a login code; `401` on bad creds. `retryAfter` (seconds) is added when Supabase's one-email-a-minute limit held back a new email: the code already sent still works, and the code step says so. `429` at the project's hourly email cap, `502` when the email could not be sent |
 | `/api/auth/collab` | POST | `{ action: "verify", email, token, factor }` | `{ ok }` — `verifyOtp` on the 8-digit `token` mints the session (`factor` `"email"`\|`"signup"`); a non-numeric token is rejected |
 | `/api/auth/collab` | POST | `{ action: "reset", email }` | `{ ok, factor: "recovery" }` — emails a recovery **link** pointing at `/auth/callback`; never reveals if the email exists |
 | `/api/auth/collab` | POST | `{ action: "set-password", password }` | `{ ok }` — sets the password on the session `/auth/callback` just created; `401` if that link expired |
