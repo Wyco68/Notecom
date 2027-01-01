@@ -127,7 +127,7 @@ mod dev {
 
     fn spawn_next(root: &Path, port: u16) -> u32 {
         let port_arg = port.to_string();
-        let mut cmd = npm(&["run", "dev", "--", "-p", &port_arg]);
+        let mut cmd = npm(&["run", "dev", "--", "-H", "127.0.0.1", "-p", &port_arg]);
         cmd.current_dir(root);
         hide_window(&mut cmd);
         cmd.spawn().expect("failed to start next dev server").id()
@@ -211,6 +211,9 @@ mod release {
             .current_dir(frontend_dir)
             .args(["server.js"])
             .env("PORT", port.to_string())
+            // Without it Next listens on every network interface, so other
+            // devices on the same network could reach this server.
+            .env("HOSTNAME", "127.0.0.1")
             // Generate (lib/generate/runner.ts) must run the claude CLI from
             // a directory holding .claude/commands/ — the standalone
             // server's own cwd is the installed resources dir, not this one.
