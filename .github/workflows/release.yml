@@ -30,9 +30,13 @@ jobs:
         include:
           - os: windows-latest
             bundles: nsis,msi
+          # One DMG per Mac chip, each built on its own kind of runner: the app
+          # bundles the runner's Node, which only runs on that chip, so a
+          # universal build has no sidecar for the other half.
           - os: macos-latest
             bundles: dmg
-            rust-target: universal-apple-darwin
+          - os: macos-15-intel
+            bundles: dmg
           - os: ubuntu-22.04
             bundles: appimage,deb
 
@@ -49,8 +53,6 @@ jobs:
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust-target == 'universal-apple-darwin' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -106,12 +108,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-        run: |
-          if [ -n "${{ matrix.rust-target }}" ]; then
-            npx tauri build --config desktop/tauri.conf.json --target ${{ matrix.rust-target }} --bundles ${{ matrix.bundles }}
-          else
-            npx tauri build --config desktop/tauri.conf.json --bundles ${{ matrix.bundles }}
-          fi
+        run: npx tauri build --config desktop/tauri.conf.json --bundles ${{ matrix.bundles }}
 
       - name: Collect installer artifacts
         shell: bash
