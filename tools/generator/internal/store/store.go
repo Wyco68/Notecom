@@ -1,5 +1,5 @@
 // Package store is the generator's whole database surface: one method per
-// notes_gen_* function (migration 0036). The generator connects as the
+// notes_gen_* function (migrations 0036 and 0040). The generator connects as the
 // notes_generator role, which may call those functions and nothing else — no
 // table is read or written directly, so this file is the complete list of
 // what the generator can do to the database.
@@ -74,6 +74,38 @@ var ErrNotHeld = errors.New("job not held")
 
 // ErrNotWritable: the job's owner may no longer write its folder.
 var ErrNotWritable = errors.New("folder not writable")
+
+// ErrChanged: the document changed since the generator read it.
+var ErrChanged = errors.New("document changed")
+
+// ErrGone: the document is no longer in the folder.
+var ErrGone = errors.New("document not found")
+
+// DocRow is a live document of the job's folder, as read.
+type DocRow struct {
+	Key     string
+	Slug    string
+	Title   string
+	Seq     int
+	HTML    string
+	Meta    json.RawMessage
+	Version int
+}
+
+// Sheet is one version of a cheatsheet to save: a new one when Version is
+// nil, else the next version of the job's own sheet at Version. HTML nil
+// keeps the stored fragment.
+type Sheet struct {
+	Key     string
+	Slug    string
+	Title   string
+	Seq     int
+	HTML    *string
+	Meta    any
+	Version *int
+	// State is the job's state after this save, written with it.
+	State json.RawMessage
+}
 
 type Store struct{ pool *pgxpool.Pool }
 
@@ -197,6 +229,82 @@ func (s *Store) SaveDoc(ctx context.Context, j *Job, kind, key, slug, title stri
 	return &r, json.Unmarshal(raw, &r)
 }
 
+// AICall counts one AI call against the job's ceiling before it is made;
+// false when the job has used its calls.
+func (s *Store) AICall(ctx context.Context, j *Job) (bool, error) {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `select public.notes_gen_ai_call($1, $2)`, j.ID, j.Worker).Scan(&ok)
+	return ok, notHeld(err)
+}
+
+// Doc is one live document of the job's folder; nil when there is none.
+func (s *Store) Doc(ctx context.Context, j *Job, kind, key string) (*DocRow, error) {
+	var d DocRow
+	err := s.pool.QueryRow(ctx,
+		`select doc_key, slug, title, seq, html, meta, version from public.notes_gen_doc($1, $2, $3, $4)`,
+		j.ID, j.Worker, kind, key,
+	).Scan(&d.Key, &d.Slug, &d.Title, &d.Seq, &d.HTML, &d.Meta, &d.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, notHeld(err)
+	}
+	return &d, nil
+}
+
+// Chapters is the folder's lessons numbered from..to, in order.
+func (s *Store) Chapters(ctx context.Context, j *Job, from, to int) ([]DocRow, error) {
+	rows, err := s.pool.Query(ctx, `select doc_key, title, seq, html from public.notes_gen_chapters($1, $2, $3, $4)`, j.ID, j.Worker, from, to)
+	if err != nil {
+		return nil, notHeld(err)
+	}
+	docs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (DocRow, error) {
+		var d DocRow
+		return d, r.Scan(&d.Key, &d.Title, &d.Seq, &d.HTML)
+	})
+	return docs, notHeld(err)
+}
+
+// SavePictures writes the lesson a pictures job placed pictures in, at the
+// version it read, with its chunks and the job's result.
+func (s *Store) SavePictures(ctx context.Context, j *Job, html string, chunks any, version int) (*Result, error) {
+	chunkJSON, err := json.Marshal(chunks)
+	if err != nil {
+		return nil, err
+	}
+	var raw []byte
+	err = s.pool.QueryRow(ctx, `select public.notes_gen_save_pictures($1, $2, $3, $4::jsonb, $5)`,
+		j.ID, j.Worker, html, string(chunkJSON), version).Scan(&raw)
+	if err != nil {
+		return nil, notHeld(err)
+	}
+	var r Result
+	return &r, json.Unmarshal(raw, &r)
+}
+
+// SaveSheet writes one version of a sheet with the job's state and result;
+// nil when a new sheet's key is already taken.
+func (s *Store) SaveSheet(ctx context.Context, j *Job, sh Sheet) (*Result, error) {
+	meta, err := json.Marshal(sh.Meta)
+	if err != nil {
+		return nil, err
+	}
+	var raw []byte
+	err = s.pool.QueryRow(ctx,
+		`select public.notes_gen_save_sheet($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb)`,
+		j.ID, j.Worker, sh.Key, sh.Slug, sh.Title, sh.Seq, sh.HTML, string(meta), sh.Version, string(sh.State),
+	).Scan(&raw)
+	if err != nil {
+		return nil, notHeld(err)
+	}
+	if raw == nil {
+		return nil, nil
+	}
+	var r Result
+	return &r, json.Unmarshal(raw, &r)
+}
+
 // PublishOutbox takes up to limit unpublished messages, hands each to
 // publish in order, and marks the ones published — all in one transaction,
 // whose row locks keep another relay off the same messages. A publish that
@@ -254,6 +362,10 @@ func notHeld(err error) error {
 		return ErrNotHeld
 	case strings.Contains(err.Error(), "folder not writable"):
 		return ErrNotWritable
+	case strings.Contains(err.Error(), "document changed"):
+		return ErrChanged
+	case strings.Contains(err.Error(), "document not found"):
+		return ErrGone
 	}
 	return err
 }

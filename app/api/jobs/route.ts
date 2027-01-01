@@ -17,7 +17,8 @@ import {
   type Upload,
 } from "@/lib/jobs/queue";
 import { runJob } from "@/lib/jobs/run";
-import { sectionsOf } from "@/lib/generate/sheet";
+import { pictureUploads } from "@/lib/jobs/kinds/pictures";
+import { sectionsOf } from "@/lib/sheet/sections";
 import { layoutFor, MAX_COLUMNS, MAX_PAGES, MIN_COLUMNS, type SourceRef } from "@/lib/sheet/layout";
 import { openStoredSheet } from "@/lib/sheet/stored";
 import { listFolderDocs, loadDoc, resolveWritableFolderId } from "@/lib/vault/store";
@@ -29,9 +30,9 @@ import { listFolderDocs, loadDoc, resolveWritableFolderId } from "@/lib/vault/st
 // over the allowance (notes_enqueue_job, migration 0039).
 // The work itself happens one AI call at a time (lib/jobs/run.ts), so the
 // job survives this request ending, a reload or a closed tab. With
-// GENERATOR_RUNNER=vps, lessons and quizzes go to the Go generator on the
-// VPS instead (tools/generator): filed with their outbox message, worked
-// there start to finish, and never started here.
+// GENERATOR_RUNNER=vps, every job goes to the Go generator on the VPS
+// instead (tools/generator): filed with its outbox message, worked there
+// start to finish, and never started here — so this server needs no AI key.
 
 export const maxDuration = 300;
 
@@ -191,15 +192,19 @@ export async function POST(req: NextRequest) {
       return bad("unknown kind");
   }
 
-  const runner = runnerFor(jobKind);
+  const runner = runnerFor();
   if (runner === "web" && !houseKey()) {
     return bad("generation isn't set up on this server yet", 503);
   }
   if (runner === "vps") {
     // The generator has no storage credential: each upload carries a read
-    // token signed here, as the reader.
+    // token signed here, as the reader, and a pictures job an upload token
+    // for each picture it may place.
     try {
       params = { ...params, uploads: await signUploads(uploads) };
+      if (jobKind === "pictures") {
+        params = { ...params, media: await pictureUploads(folder, folderId, String(params.docKey), uploads[0]) };
+      }
     } catch (err) {
       if (err instanceof JobFailure) return bad(err.message, 409);
       throw err;

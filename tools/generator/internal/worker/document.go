@@ -49,7 +49,7 @@ func (r *run) documentStep() error {
 	if err != nil {
 		return err
 	}
-	out, err := r.converse(system,
+	out, err := r.converse(&r.state.Write, system,
 		func() ([]ai.Part, error) {
 			src, err := r.source()
 			if err != nil {
@@ -116,22 +116,38 @@ func (r *run) documentStep() error {
 	return nil
 }
 
+// saveDocKey saves under one key, recording the result as the save does.
+func (r *run) saveDocKey(ctx context.Context, docKind, key, slug, title string, seq int, html string, chunks []search.Chunk) (*store.Result, error) {
+	var res *store.Result
+	err := r.holding(func() error {
+		var err error
+		if res, err = r.w.Store.SaveDoc(ctx, r.job, docKind, key, slug, title, seq, html, chunks); err == nil && res != nil {
+			r.mu.Lock()
+			r.result = res
+			r.mu.Unlock()
+		}
+		return err
+	})
+	return res, err
+}
+
 type conversed struct {
 	kind     string // accepted, retry, exhausted, cut
 	value    string
 	problems []string
 	round    int
+	reply    string // accepted, exhausted: the reply as it came
 }
 
-// converse is one round of ask → check → fix (lib/jobs/converse.ts). Between
-// calls only the last reply and the fix request are kept on the job; a reply
-// cut short by the worker stopping is kept as it streams and continued by
-// the next worker instead of started again.
-func (r *run) converse(system string, first func() ([]ai.Part, error), check func(string) (string, []string), fix func([]string) string) (conversed, error) {
+// converse is one round of ask → check → fix (lib/jobs/converse.ts), kept in
+// *slot on the job's state. Between calls only the last reply and the fix
+// request are kept; a reply cut short by the worker stopping is kept as it
+// streams and continued by the next worker instead of started again.
+func (r *run) converse(slot **conv, system string, first func() ([]ai.Part, error), check func(string) (string, []string), fix func([]string) string) (conversed, error) {
 	r.mu.Lock()
 	var c conv
-	if r.state.Write != nil {
-		c = *r.state.Write
+	if *slot != nil {
+		c = **slot
 	}
 	r.mu.Unlock()
 
@@ -161,7 +177,7 @@ func (r *run) converse(system string, first func() ([]ai.Part, error), check fun
 		if partial != "" {
 			w.Partial = joinContinuation(partial, sofar)
 		}
-		r.state.Write = &w
+		*slot = &w
 	})
 	if err != nil {
 		return conversed{}, err
@@ -170,23 +186,23 @@ func (r *run) converse(system string, first func() ([]ai.Part, error), check fun
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if res.Truncated {
-		r.state.Write = nil
+		*slot = nil
 		return conversed{kind: "cut"}, nil
 	}
 	reply := res.Text
 	if partial != "" {
 		reply = joinContinuation(partial, res.Text)
 	}
-	html, problems := check(reply)
+	value, problems := check(reply)
 	if len(problems) == 0 {
-		r.state.Write = nil
-		return conversed{kind: "accepted", value: html}, nil
+		*slot = nil
+		return conversed{kind: "accepted", value: value, reply: reply}, nil
 	}
 	if c.Round >= maxFixes {
-		r.state.Write = nil
-		return conversed{kind: "exhausted", problems: problems}, nil
+		*slot = nil
+		return conversed{kind: "exhausted", problems: problems, reply: reply}, nil
 	}
-	r.state.Write = &conv{Round: c.Round + 1, Reply: reply, Fix: fix(problems)}
+	*slot = &conv{Round: c.Round + 1, Reply: reply, Fix: fix(problems)}
 	return conversed{kind: "retry", round: c.Round + 1}, nil
 }
 
@@ -246,7 +262,7 @@ func (r *run) saveDocument(docKind, html string) (*store.Result, error) {
 		if taken[key] {
 			continue
 		}
-		res, err := r.w.Store.SaveDoc(ctx, r.job, docKind, key, slug, title, seq, html, chunks)
+		res, err := r.saveDocKey(ctx, docKind, key, slug, title, seq, html, chunks)
 		if err != nil {
 			return nil, err
 		}

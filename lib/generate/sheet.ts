@@ -34,20 +34,24 @@ import {
   type Job,
   type RunResult,
 } from "./runner";
-import { checkSheet, extractSheet, sheetMarkupIssues } from "./validate";
+import { extractSheet, sheetMarkupIssues } from "./validate";
 import { saveSheetVersion } from "./save";
-import {
-  LAYOUTS,
-  layoutLabel,
-  pageLimitText,
-  reviewOf,
-  visibleChars,
-  type SheetMessage,
-  type SheetMeta,
-  type SheetSpec,
-  type SourceRef,
-} from "../sheet/layout";
+import { LAYOUTS, pageLimitText, type SheetMessage, type SheetMeta, type SheetSpec, type SourceRef } from "../sheet/layout";
 import { plainText, sourceIssues } from "../sheet/sources";
+import {
+  chapterBudget,
+  chapterChecks,
+  changedSections,
+  conversationText,
+  metaAfterEdit,
+  metaAfterReview,
+  metaAfterWrite,
+  paperLine,
+  sheetChecks,
+  sheetNote,
+  withSection,
+  sectionsOf,
+} from "../sheet/sections";
 import type { SheetInputs } from "../sheet/inputs";
 
 // The sheet is the one document the reader takes into the room on its own,
@@ -217,65 +221,6 @@ function cleanup(job: Job, task: Task) {
   if (job.status !== "running" && job.status !== "ready") rm(task.dir, { recursive: true, force: true }).catch(() => {});
 }
 
-// --- checks -------------------------------------------------------------------
-
-/** What the app's own checks say about a whole sheet, saved with it. */
-export function sheetChecks(
-  spec: SheetSpec,
-  task: Pick<Task, "chapters" | "docs" | "uploads">,
-  html: string,
-  unwritten: number[] = []
-): string[] {
-  const allText = [...task.chapters.map((c) => c.text), ...task.docs.map((d) => d.text)].join(" ");
-  const written = task.chapters.filter((c) => !unwritten.includes(c.seq));
-  const issues = [
-    ...checkSheet(html, spec, allText),
-    ...sourceIssues(
-      html,
-      written.map((c) => ({ seq: c.seq, text: c.text })),
-      task.uploads.length > 0,
-      task.docs.map((d) => d.text)
-    ).hard,
-  ];
-  if (spec.pages) {
-    const room = LAYOUTS[spec.layout].budget * spec.pages;
-    const chars = visibleChars(html);
-    if (chars > room * 1.25) {
-      issues.push(`too long: about ${chars} visible characters for ${pageLimitText(spec.pages)}, room for about ${room}`);
-    }
-  }
-  return issues;
-}
-
-// --- sections -----------------------------------------------------------------
-
-/** A sheet's chapter sections, by chapter number, each from its <h2> on. */
-export function sectionsOf(html: string): Map<number, string> {
-  const out = new Map<number, string>();
-  const starts = [...html.matchAll(/<h2[\s>]/g)].map((m) => m.index!);
-  starts.forEach((start, i) => {
-    const part = html.slice(start, starts[i + 1] ?? html.length).trim();
-    const seq = Number(/^<h2[^>]*>\s*(?:<[^>]+>\s*)*(\d+)\./.exec(part)?.[1]);
-    if (seq) out.set(seq, part);
-  });
-  return out;
-}
-
-export function withSection(html: string, seq: number, section: string): string {
-  const parts = sectionsOf(html);
-  parts.set(seq, section.trim());
-  return [...parts.entries()].sort((a, b) => a[0] - b[0]).map(([, s]) => s).join("\n");
-}
-
-/** Chapters whose section reads differently — whitespace between tags, which
- *  a writer reflows freely, doesn't count. */
-export function changedSections(before: string, after: string): number[] {
-  const norm = (s?: string) => (s ?? "").replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
-  const a = sectionsOf(before);
-  const b = sectionsOf(after);
-  return [...new Set([...a.keys(), ...b.keys()])].filter((k) => norm(a.get(k)) !== norm(b.get(k)));
-}
-
 // --- prompts ------------------------------------------------------------------
 
 function sourcesLine(task: Task, only?: number): string {
@@ -288,19 +233,6 @@ function sourcesLine(task: Task, only?: number): string {
         (only ? `; use only what belongs to chapter ${only}. ` : `. `)
       : "") + `Ground every fact strictly in these files; if a file cannot be read, stop and say so instead of guessing. `
   );
-}
-
-export function paperLine(spec: SheetSpec, budget?: number): string {
-  const L = LAYOUTS[spec.layout];
-  return spec.pages
-    ? `Page limit ${pageLimitText(spec.pages)}, ${layoutLabel(spec)}, about ${L.font}pt` +
-        (budget ? `; character budget for this part: about ${budget.toLocaleString("en-US")} visible characters, whitespace excluded, aim for 90 to 100 percent of it. ` : `. `)
-    : `No page limit, ${layoutLabel(spec)}: cover every fact in full, as many pages as it takes, still in the compressed note style and without padding. `;
-}
-
-export function sheetNote(reply: string): string | undefined {
-  const head = reply.slice(0, Math.max(0, reply.search(/<h2[\s>]/)));
-  return /NOTE:\s*([^\n]+)/i.exec(head)?.[1]?.trim().slice(0, 600);
 }
 
 function runSheet(job: Job, task: Task, repoRoot: string, prompt: string, resume?: string): Promise<RunResult> {
@@ -362,8 +294,6 @@ async function writeChecked(
 
 async function writeLoop(job: Job, task: Task, order: number[], repoRoot: string): Promise<void> {
   const spec = job.sheet!;
-  const L = LAYOUTS[spec.layout];
-  const totalText = task.chapters.reduce((n, c) => n + c.text.length, 0) || 1;
   const notes: string[] = [];
   job.log.push(
     `Job: /sheet → ${job.folder} (chapters ${spec.from}-${spec.to}, ${pageLimitText(spec.pages)}) · ${order.length} chapter(s) to write · model ${task.model} · effort ${task.effort}`
@@ -373,7 +303,7 @@ async function writeLoop(job: Job, task: Task, order: number[], repoRoot: string
       const seq = order[i];
       const ch = task.chapters.find((c) => c.seq === seq);
       if (!ch) continue;
-      const budget = spec.pages ? Math.round((L.budget * spec.pages * ch.text.length) / totalText) : undefined;
+      const budget = chapterBudget(spec, ch.text, task.chapters.map((c) => c.text));
       job.log.push(`Writing chapter ${seq} (${i + 1} of ${order.length}).`);
       const prompt =
         `/sheet Chapter mode. Do not create, write or edit any file; you only have read access. ` +
@@ -382,19 +312,9 @@ async function writeLoop(job: Job, task: Task, order: number[], repoRoot: string
         sourcesLine(task, seq) +
         paperLine(spec, budget) +
         `Reply with one line starting "NOTE:" that tells the reader in plain words what this chapter covers or had to leave out, then the section, starting at <h2>${seq}. …</h2>, with no other <h2>.`;
-      const part = await writeChecked(job, task, repoRoot, prompt, (html) => {
-        const issues = [
-          ...checkSheet(html, { from: seq, to: seq }, [ch.text, ...task.docs.map((d) => d.text)].join(" ")),
-          ...sourceIssues(html, [{ seq, text: ch.text }], task.uploads.length > 0, task.docs.map((d) => d.text)).hard,
-        ];
-        if (budget) {
-          const chars = visibleChars(html);
-          if (chars > budget * 1.3) {
-            issues.push(`too long for its share: about ${chars} visible characters, room for about ${budget}; cut about ${Math.ceil((1 - budget / chars) * 100)} percent`);
-          }
-        }
-        return issues;
-      });
+      const part = await writeChecked(job, task, repoRoot, prompt, (html) =>
+        chapterChecks(html, seq, ch.text, task.docs.map((d) => d.text), task.uploads.length > 0, budget)
+      );
       if (!part) {
         if (job.status === "running") job.status = "error";
         job.log.push(
@@ -413,26 +333,8 @@ async function writeLoop(job: Job, task: Task, order: number[], repoRoot: string
         html,
         last,
         done: `Saved chapter ${seq}${rest.length ? `; ${rest.length} to go` : ""}.`,
-        update: (m) => {
-          const review = reviewOf(m);
-          return {
-            ...m,
-            spec,
-            pending: rest,
-            checks: sheetChecks(spec, task, html, rest),
-            review: { reviewed: review.reviewed.filter((n) => n !== seq), issues: { ...review.issues, [seq]: [] } },
-            messages: last
-              ? [
-                  ...m.messages,
-                  {
-                    role: "assistant",
-                    text: notes.length ? notes.join("\n") : `Wrote chapters ${spec.from} to ${spec.to}.`,
-                    at: new Date().toISOString(),
-                  },
-                ]
-              : m.messages,
-          };
-        },
+        update: (m) =>
+          metaAfterWrite(m, { spec, seq, rest, checks: sheetChecks(spec, task, html, rest), notes, at: new Date().toISOString() }),
       });
       if (!ok) return;
     }
@@ -462,10 +364,7 @@ async function editOnce(
     const conv = path.join(task.dir, "conversation.txt");
     writeFileSync(current, task.html.replace(/(<(?:h2|h3|p|li|tr|table|ul|ol|pre|svg|div)[\s>])/g, "\n$1"));
     await writeFile(req, request);
-    await writeFile(
-      conv,
-      history.slice(-12).map((m) => `${m.role === "user" ? "Reader" : "You"}: ${m.text}`).join("\n\n") || "(none)"
-    );
+    await writeFile(conv, conversationText(history));
     const chapterFiles = task.chapters.map((c) => oneLine(c.path)).join(", ");
     const prompt =
       `/sheet Edit mode. Do not create, write or edit any file; you only have read access. ` +
@@ -490,26 +389,16 @@ async function editOnce(
       html,
       last: true,
       done: `Saved the change (${changed.length ? `chapter(s) ${changed.join(", ")}` : "no section changed"}).`,
-      update: (m) => {
-        const review = reviewOf(m);
-        const extra = [...(m.spec.extra ?? [])];
-        for (const r of addRefs) if (!extra.some((e) => e.kind === r.kind && e.id === r.id)) extra.push(r);
-        return {
-          ...m,
-          spec: { ...m.spec, extra },
-          checks: result.open,
-          // A changed chapter needs reviewing again; the rest keep theirs.
-          review: {
-            reviewed: review.reviewed.filter((n) => !changed.includes(n)),
-            issues: Object.fromEntries(Object.entries(review.issues).filter(([k]) => !changed.includes(Number(k)))),
-          },
-          messages: [
-            ...m.messages,
-            { role: "user", text: request, at: new Date(job.startedAt).toISOString() },
-            { role: "assistant", text: result.note || "Done.", at },
-          ],
-        };
-      },
+      update: (m) =>
+        metaAfterEdit(m, {
+          addRefs,
+          open: result.open,
+          changed,
+          request,
+          requestAt: new Date(job.startedAt).toISOString(),
+          note: result.note,
+          at,
+        }),
     });
   } finally {
     cleanup(job, task);
@@ -553,28 +442,8 @@ async function reviewLoop(job: Job, task: Task, order: number[], repoRoot: strin
         html: null,
         last,
         done: `Saved the review of chapter ${seq}.`,
-        update: (m) => {
-          const review = reviewOf(m);
-          return {
-            ...m,
-            review: {
-              reviewed: [...new Set([...review.reviewed, seq])].sort((a, b) => a - b),
-              issues: { ...review.issues, [seq]: found },
-            },
-            messages: last
-              ? [
-                  ...m.messages,
-                  {
-                    role: "assistant",
-                    text: total
-                      ? `Reviewed ${order.length} chapter(s) against the sources: ${total} finding(s), listed with the checks.`
-                      : `Reviewed ${order.length} chapter(s) against the sources: nothing to fix.`,
-                    at: new Date().toISOString(),
-                  },
-                ]
-              : m.messages,
-          };
-        },
+        update: (m) =>
+          metaAfterReview(m, { seq, issues: found, count: order.length, total, last, at: new Date().toISOString() }),
       });
       if (!ok) return;
     }

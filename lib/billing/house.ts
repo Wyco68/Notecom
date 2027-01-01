@@ -1,11 +1,11 @@
 // The owner's own AI key and model, which every paid generation runs on.
 //
 // Readers no longer bring a key: they buy a plan (lib/billing/plan.ts) and the
-// owner pays the AI bill. Lessons and quizzes run on the VPS generator, which
-// holds its own copy of the key (tools/generator, ANTHROPIC_API_KEY); the job
-// kinds still worked by this app (slide pictures, cheatsheets) use this one.
-// The model is chosen here for both: the generator uses the model on the job
-// row, which this app writes.
+// owner pays the AI bill. With GENERATOR_RUNNER=vps every job runs on the VPS
+// generator, which holds the key (tools/generator, ANTHROPIC_API_KEY), and
+// this server needs none; without it, this app works the jobs itself on this
+// one. The model is chosen here either way: the generator uses the model on
+// the job row, which this app writes.
 
 import { MODEL_RE } from "@/lib/ai/services";
 

@@ -107,13 +107,16 @@ func oneH1(html, what string) []string {
 	return []string{fmt.Sprintf("expected exactly one <h1> (%s title), found %d", what, n)}
 }
 
-// CheckLesson returns the lesson's contract violations. No slide pictures are
-// offered to a generator run, so a picture may only be an app path to one
-// already saved.
-func CheckLesson(html string) []string {
+// CheckLesson returns the lesson's contract violations, for a run offered no
+// slide pictures: a picture may only be an app path to one already saved.
+func CheckLesson(html string) []string { return CheckLessonWith(html, nil) }
+
+// CheckLessonWith is CheckLesson for a run offered the slide pictures named
+// in pictures (picture mode): a picture is one of those or an app path.
+func CheckLessonWith(html string, pictures []string) []string {
 	errs := disallowedTags(html, lessonTags, "html-output-contract")
 	errs = append(errs, oneH1(html, "lesson")...)
-	errs = append(errs, figureIssues(html)...)
+	errs = append(errs, figureIssues(html, pictures)...)
 	if deepHeading.MatchString(html) {
 		errs = append(errs, "found a heading deeper than h3 — contract caps headings at h3")
 	}
@@ -320,7 +323,12 @@ func CheckNewLesson(html string) []string {
 	return append(CheckLesson(html), frameIssues(html)...)
 }
 
-func figureIssues(html string) []string {
+func figureIssues(html string, pictures []string) []string {
+	offered := set(pictures...)
+	list := "none were offered"
+	if len(pictures) > 0 {
+		list = strings.Join(pictures[:min(3, len(pictures))], ", ") + ", ..."
+	}
 	var errs []string
 	imgs := imgRE.FindAllStringSubmatch(html, -1)
 	figures := len(figureRE.FindAllString(html, -1))
@@ -335,8 +343,8 @@ func figureIssues(html string) []string {
 		if a := altRE.FindStringSubmatch(m[1]); a != nil {
 			alt = a[1]
 		}
-		if !MediaSrc.MatchString(src) {
-			errs = append(errs, fmt.Sprintf(`<img src="%s"> is not one of the slide pictures offered (none were offered)`, cut(src, 60)))
+		if !offered[src] && !MediaSrc.MatchString(src) {
+			errs = append(errs, fmt.Sprintf(`<img src="%s"> is not one of the slide pictures offered (%s)`, cut(src, 60), list))
 		}
 		if strings.TrimSpace(alt) == "" {
 			errs = append(errs, fmt.Sprintf(`<img src="%s"> has no alt text — say what the picture shows`, cut(src, 60)))

@@ -1,19 +1,38 @@
 // Cheatsheet steps written by a web service: write (one chapter per step),
 // edit (the whole sheet once), review (one chapter per step). The prompts,
-// checks and saved meta are the CLI's (lib/generate/sheet.ts); what differs is
-// that the files are attached to the message instead of named by path, and
-// that each step saves straight away — the worker already holds the reader's
-// session, so there is no "ready, waiting for the client" stage.
+// checks and meta changes are shared with the CLI's (lib/sheet/sections.ts);
+// what differs is that the files are attached to the message instead of
+// named by path, and that each step saves straight away — the worker already
+// holds the reader's session, so there is no "ready, waiting for the client"
+// stage. The Go generator (tools/generator/internal/worker/sheet.go) is the
+// same steps on the VPS.
 
 import { readFile, rm } from "fs/promises";
 import path from "path";
-import { checkSheet, extractSheet, sheetMarkupIssues } from "@/lib/generate/validate";
+import { extractSheet, sheetMarkupIssues } from "@/lib/generate/validate";
 import { saveSheetVersion } from "@/lib/generate/save";
 import { sheetSystemPrompt } from "@/lib/generate/template";
-import { changedSections, paperLine, sectionsOf, sheetChecks, sheetNote, withSection } from "@/lib/generate/sheet";
-import { blockPerLine } from "@/lib/generate/runner";
-import { LAYOUTS, reviewOf, visibleChars, type SheetMessage, type SheetSpec, type SourceRef } from "@/lib/sheet/layout";
+import { type SheetMessage, type SheetSpec, type SourceRef } from "@/lib/sheet/layout";
 import { plainText, sourceIssues } from "@/lib/sheet/sources";
+import {
+  blockPerLine,
+  changedSections,
+  chapterAsk,
+  chapterBudget,
+  chapterChecks,
+  conversationText,
+  editAsk,
+  fixAsk,
+  metaAfterEdit,
+  metaAfterReview,
+  metaAfterWrite,
+  parseIssues,
+  reviewAsk,
+  sectionsOf,
+  sheetChecks,
+  sheetNote,
+  withSection,
+} from "@/lib/sheet/sections";
 import { writeSheetInputs } from "@/lib/sheet/inputs";
 import { sourceParts } from "@/lib/ai/source";
 import type { Part } from "@/lib/ai/core";
@@ -53,14 +72,6 @@ async function loadSources(folder: string, spec: SheetSpec, uploads: Upload[]): 
   };
 }
 
-function sourcesLine(src: Sources, only?: number): string {
-  const more = [...src.docs.map((d) => `${d.name} (${d.ref.kind}: ${d.ref.title})`), ...src.uploads.map((u) => `the uploaded "${u}"`)];
-  return (
-    (more.length ? `Other sources: ${more.join(", ")}` + (only ? `; use only what belongs to chapter ${only}. ` : `. `) : "") +
-    `Ground every fact strictly in these sources; if one cannot be read, stop and say so instead of guessing. `
-  );
-}
-
 function sourceBlocks(src: Sources, chapters = src.chapters): Part[] {
   return [
     ...chapters.map((c) => fileBlock(c.name, c.raw)),
@@ -77,10 +88,6 @@ function sheetCheck(check: (html: string) => string[]): (reply: string) => Check
     return open.length ? { problems: open } : { ok: { html, note: sheetNote(reply) } };
   };
 }
-
-const FIX = (problems: string[]) =>
-  `The app found these problems: ${problems.slice(0, 12).map((v) => v.slice(0, 240)).join("; ")}. ` +
-  `Fix exactly these, change nothing else, and reply with one NOTE: line and the complete corrected fragment, starting at the first <h2>.`;
 
 /** A reply that never passed every check may still be saved — if its markup is safe. */
 function settle(ctx: JobContext, outcome: Awaited<ReturnType<typeof converse<{ html: string; note?: string }>>>) {
@@ -122,38 +129,14 @@ export async function sheetWriteStep(ctx: JobContext): Promise<void> {
       ctx.state.announced = i;
       ctx.say(`Writing chapter ${seq} (${i + 1} of ${order.length}).`);
     }
-    const L = LAYOUTS[spec.layout];
-    const totalText = src.chapters.reduce((n, c) => n + c.text.length, 0) || 1;
-    const budget = spec.pages ? Math.round((L.budget * spec.pages * ch.text.length) / totalText) : undefined;
+    const budget = chapterBudget(spec, ch.text, src.chapters.map((c) => c.text));
+    const docTexts = src.docs.map((d) => d.text);
 
     const outcome = await converse(ctx, "write", {
       system: sheetSystemPrompt(),
-      first: async () => [
-        ...sourceBlocks(src, [ch]),
-        {
-          kind: "text",
-          text:
-            `/sheet Chapter mode. This is one part of a cheatsheet covering chapters ${spec.from} to ${spec.to}; the other chapters are written separately. ` +
-            `Write only the section for chapter ${seq}, from its chapter file ${ch.name}. ` +
-            sourcesLine(src, seq) +
-            paperLine(spec, budget) +
-            `Reply with one line starting "NOTE:" that tells the reader in plain words what this chapter covers or had to leave out, then the section, starting at <h2>${seq}. …</h2>, with no other <h2>.`,
-        },
-      ],
-      check: sheetCheck((html) => {
-        const issues = [
-          ...checkSheet(html, { from: seq, to: seq }, [ch.text, ...src.docs.map((d) => d.text)].join(" ")),
-          ...sourceIssues(html, [{ seq, text: ch.text }], src.uploads.length > 0, src.docs.map((d) => d.text)).hard,
-        ];
-        if (budget) {
-          const chars = visibleChars(html);
-          if (chars > budget * 1.3) {
-            issues.push(`too long for its share: about ${chars} visible characters, room for about ${budget}; cut about ${Math.ceil((1 - budget / chars) * 100)} percent`);
-          }
-        }
-        return issues;
-      }),
-      fix: FIX,
+      first: async () => [...sourceBlocks(src, [ch]), { kind: "text", text: chapterAsk(spec, seq, ch.name, src, budget) }],
+      check: sheetCheck((html) => chapterChecks(html, seq, ch.text, docTexts, src.uploads.length > 0, budget)),
+      fix: fixAsk,
     });
     if (outcome.kind === "retry") {
       ctx.say(`Checks failed — asking ${ctx.label} to fix it (round ${ctx.state.write.round + 1} of 3).`);
@@ -168,31 +151,17 @@ export async function sheetWriteStep(ctx: JobContext): Promise<void> {
     const current = docKey ? (await loadDoc(folder, docKey, "sheet")).html : "";
     const html = withSection(current, seq, part.html);
     const rest = order.slice(i + 1);
-    const last = rest.length === 0;
     const notes: string[] = [...(ctx.state.notes ?? []), ...(part.note ? [`Chapter ${seq}: ${part.note}`] : [])];
-    const checksOn = { chapters: src.chapters, docs: src.docs, uploads: src.uploads };
-    const saved = await saveSheetVersion(folder, docKey, html, spec, (m) => {
-      const review = reviewOf(m);
-      return {
-        ...m,
-        spec,
-        pending: rest,
-        checks: sheetChecks(spec, checksOn, html, rest),
-        review: { reviewed: review.reviewed.filter((n) => n !== seq), issues: { ...review.issues, [seq]: [] } },
-        messages: last
-          ? [
-              ...m.messages,
-              { role: "assistant", text: notes.length ? notes.join("\n") : `Wrote chapters ${spec.from} to ${spec.to}.`, at: new Date().toISOString() },
-            ]
-          : m.messages,
-      };
-    });
+    const checks = sheetChecks(spec, src, html, rest);
+    const saved = await saveSheetVersion(folder, docKey, html, spec, (m) =>
+      metaAfterWrite(m, { spec, seq, rest, checks, notes, at: new Date().toISOString() })
+    );
     ctx.state.docKey = saved.id;
     ctx.state.notes = notes;
     ctx.state.i = i + 1;
     ctx.result = saved;
     ctx.say(`Saved chapter ${seq}${rest.length ? `; ${rest.length} to go` : ""}.`);
-    if (last) await finishWrite(ctx, folder, saved.id, uploads, saved.title);
+    if (!rest.length) await finishWrite(ctx, folder, saved.id, uploads, saved.title);
   } finally {
     await src.cleanup();
   }
@@ -226,30 +195,17 @@ export async function sheetEditStep(ctx: JobContext): Promise<void> {
       ctx.state.started = true;
       ctx.say("Editing the cheatsheet…");
     }
-    const L = LAYOUTS[spec.layout];
-    const checksOn = { chapters: src.chapters, docs: src.docs, uploads: src.uploads };
     const outcome = await converse(ctx, "edit", {
       system: sheetSystemPrompt(),
       first: async () => [
         fileBlock("current-sheet.html", blockPerLine(before)),
         fileBlock("request.txt", request),
-        fileBlock("conversation.txt", history.slice(-12).map((m) => `${m.role === "user" ? "Reader" : "You"}: ${m.text}`).join("\n\n") || "(none)"),
+        fileBlock("conversation.txt", conversationText(history)),
         ...sourceBlocks(src),
-        {
-          kind: "text",
-          text:
-            `/sheet Edit mode. The current cheatsheet for chapters ${spec.from} to ${spec.to} is current-sheet.html. ` +
-            `The reader's request is request.txt, and the conversation so far is conversation.txt. ` +
-            `Chapter files, in order: ${src.chapters.map((c) => c.name).join(", ")}. ` +
-            sourcesLine(src) +
-            paperLine(spec, spec.pages ? L.budget * spec.pages : undefined) +
-            `Change what the request asks and keep everything else; every rule of the cheatsheet guidelines still applies, and nothing may come from outside the sources. ` +
-            `If the request asks for something the sources do not support, leave that part alone and say so. ` +
-            `Reply with one line starting "NOTE:" that tells the reader in plain words what you changed, then the complete fragment, starting at the first <h2>.`,
-        },
+        { kind: "text", text: editAsk(spec, src) },
       ],
-      check: sheetCheck((html) => sheetChecks(spec, checksOn, html)),
-      fix: FIX,
+      check: sheetCheck((html) => sheetChecks(spec, src, html)),
+      fix: fixAsk,
     });
     if (outcome.kind === "retry") {
       ctx.say(`Checks failed — asking ${ctx.label} to fix it (round ${ctx.state.edit.round + 1} of 3).`);
@@ -259,25 +215,17 @@ export async function sheetEditStep(ctx: JobContext): Promise<void> {
     if (!result) return;
 
     const changed = changedSections(before, result.html);
-    const saved = await saveSheetVersion(folder, docKey, result.html, spec, (m) => {
-      const review = reviewOf(m);
-      const extra = [...(m.spec.extra ?? [])];
-      for (const r of addRefs) if (!extra.some((e) => e.kind === r.kind && e.id === r.id)) extra.push(r);
-      return {
-        ...m,
-        spec: { ...m.spec, extra },
-        checks: result.open,
-        review: {
-          reviewed: review.reviewed.filter((n) => !changed.includes(n)),
-          issues: Object.fromEntries(Object.entries(review.issues).filter(([k]) => !changed.includes(Number(k)))),
-        },
-        messages: [
-          ...m.messages,
-          { role: "user", text: request, at: ctx.job.created_at },
-          { role: "assistant", text: result.note || "Done.", at: new Date().toISOString() },
-        ],
-      };
-    });
+    const saved = await saveSheetVersion(folder, docKey, result.html, spec, (m) =>
+      metaAfterEdit(m, {
+        addRefs,
+        open: result.open,
+        changed,
+        request,
+        requestAt: ctx.job.created_at,
+        note: result.note,
+        at: new Date().toISOString(),
+      })
+    );
     ctx.done(saved, `Saved the change (${changed.length ? `chapter(s) ${changed.join(", ")}` : "no section changed"}).`);
   } finally {
     await src.cleanup();
@@ -304,7 +252,7 @@ export async function sheetReviewStep(ctx: JobContext): Promise<void> {
     else if (!section) issues = [`missing: the sheet has no section for chapter ${seq}`];
     else {
       ctx.say(`Reviewing chapter ${seq} (${i + 1} of ${order.length}).`);
-      const unverified = sourceIssues(section, [], true, [ch.raw, ...src.docs.map((d) => d.raw)].map(plainText)).unverified;
+      const unverified = sourceIssues(section, [], true, [ch.text, ...src.docs.map((d) => d.text)]).unverified;
       const result = await ctx.ask(sheetSystemPrompt(), [
         {
           role: "user",
@@ -312,15 +260,7 @@ export async function sheetReviewStep(ctx: JobContext): Promise<void> {
             fileBlock(`review-ch${seq}.html`, blockPerLine(section)),
             fileBlock(ch.name, ch.raw),
             ...src.docs.map((d) => fileBlock(d.name, d.raw)),
-            {
-              kind: "text",
-              text:
-                `/sheet Review mode. Review the section for chapter ${seq} in review-ch${seq}.html. Its sources are the chapter file ${ch.name}` +
-                (src.docs.length ? ` and ${src.docs.map((d) => d.name).join(", ")} (use only what belongs to chapter ${seq})` : "") +
-                `. ` +
-                (unverified.length ? `These numbers in the section are not in the sources; check each: ${unverified.slice(0, 30).join(", ")}. ` : "") +
-                `Follow the review section of the /sheet command. Reply with only a JSON object and nothing else, of the form {"issues":[{"kind":"wrong|unsupported|missing|unclear","where":"a short exact quote from the section","fix":"what the sources say"}]}. An empty list means the section is correct and complete.`,
-            },
+            { kind: "text", text: reviewAsk(seq, ch.name, src.docs.map((d) => d.name), unverified) },
           ],
         },
       ]);
@@ -341,48 +281,14 @@ export async function sheetReviewStep(ctx: JobContext): Promise<void> {
     const total = (ctx.state.total ?? 0) + issues.length;
     const last = i === order.length - 1;
     ctx.say(`Chapter ${seq}: ${issues.length ? `${issues.length} finding(s): ${issues.join("; ")}` : "nothing to fix"}.`);
-    const saved = await saveSheetVersion(folder, docKey, null, spec, (m) => {
-      const review = reviewOf(m);
-      return {
-        ...m,
-        review: {
-          reviewed: [...new Set([...review.reviewed, seq])].sort((a, b) => a - b),
-          issues: { ...review.issues, [seq]: issues },
-        },
-        messages: last
-          ? [
-              ...m.messages,
-              {
-                role: "assistant",
-                text: total
-                  ? `Reviewed ${order.length} chapter(s) against the sources: ${total} finding(s), listed with the checks.`
-                  : `Reviewed ${order.length} chapter(s) against the sources: nothing to fix.`,
-                at: new Date().toISOString(),
-              },
-            ]
-          : m.messages,
-      };
-    });
+    const saved = await saveSheetVersion(folder, docKey, null, spec, (m) =>
+      metaAfterReview(m, { seq, issues, count: order.length, total, last, at: new Date().toISOString() })
+    );
     ctx.state.i = i + 1;
     ctx.state.total = total;
     ctx.result = saved;
     if (last) ctx.done(saved, "Review finished — findings are with the sheet.");
   } finally {
     await src.cleanup();
-  }
-}
-
-function parseIssues(reply: string): string[] | null {
-  const a = reply.indexOf("{");
-  const b = reply.lastIndexOf("}");
-  if (a === -1 || b <= a) return null;
-  try {
-    const parsed = JSON.parse(reply.slice(a, b + 1));
-    if (!Array.isArray(parsed?.issues)) return null;
-    return parsed.issues
-      .filter((x: any) => x && typeof x === "object")
-      .map((x: any) => `${String(x.kind ?? "issue")}: "${String(x.where ?? "").slice(0, 160)}" → ${String(x.fix ?? "").slice(0, 300)}`);
-  } catch {
-    return null;
   }
 }

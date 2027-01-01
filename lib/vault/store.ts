@@ -633,6 +633,28 @@ export async function saveMedia(folder: string, data: Buffer, ext: string): Prom
   return `/api/media/${folderId}/${file}`;
 }
 
+/**
+ * Upload tokens for pictures someone else will store in a folder for the
+ * caller — the generator on the VPS, which has no storage credential. Each is
+ * signed as the caller (the bucket's policies decide, so only a folder they
+ * may write), for one content-named path, and lasts two hours.
+ */
+export async function signMediaUploads(
+  folderId: string,
+  pictures: Array<{ data: Buffer; ext: string }>
+): Promise<Array<{ file: string; token: string }>> {
+  const { createHash } = await import("crypto");
+  const supabase = await createClient();
+  const files = [...new Set(pictures.map((p) => `${createHash("sha256").update(p.data).digest("hex")}.${p.ext}`))];
+  return Promise.all(
+    files.map(async (file) => {
+      const { data, error } = await supabase.storage.from(MEDIA_BUCKET).createSignedUploadUrl(`${folderId}/${file}`);
+      if (error || !data?.token) fail("picture upload couldn't be prepared", error);
+      return { file, token: data!.token };
+    })
+  );
+}
+
 /** A picture by its document path, as the caller; null when it is not theirs to read. */
 export async function readMedia(src: string): Promise<{ data: Buffer; type: string } | null> {
   const m = MEDIA_SRC.exec(src);

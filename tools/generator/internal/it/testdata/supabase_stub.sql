@@ -1,7 +1,8 @@
 -- Just enough of the Supabase project for the generator's integration test:
--- its roles and default privileges, auth.uid(), and the notes_* tables and
--- functions migration 0036 builds on, as they stand after 0035. Taken from
--- the live schema; storage is left out (uploads are served by the test).
+-- its roles and default privileges, auth.uid(), profiles, and the notes_*
+-- tables and functions migrations 0036, 0039 and 0040 build on, as they stand
+-- after 0035. Taken from the live schema; storage is left out (the test
+-- serves uploads and takes pictures itself).
 
 create role anon nologin;
 create role authenticated nologin;
@@ -24,6 +25,11 @@ create function auth.uid() returns uuid language sql stable as $$
     (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
   )::uuid
 $$;
+
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  username text not null
+);
 
 create table public.notes_folders (
   id uuid primary key,

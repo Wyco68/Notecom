@@ -4,9 +4,12 @@
 // and NATS (scripts/it.sh starts both in Docker): a reader files a job, the
 // relay publishes it, the worker claims it, writes with a stand-in AI
 // service, fixes a contract failure, saves the lesson with its chunks. Also:
-// a shutdown mid-reply hands the job back and the next worker continues the
-// reply; a reader's Stop is noticed mid-call; a folder the reader lost write
-// access to is not written; and what each role may not do.
+// slide pictures placed in a saved lesson and stored with the reader's
+// upload tokens; a cheatsheet written chapter by chapter, reviewed and
+// edited, keeping a change the reader made meanwhile; the per-job ceiling on
+// AI calls; a shutdown mid-reply hands the job back and the next worker
+// continues the reply; a reader's Stop is noticed mid-call; a folder the
+// reader lost write access to is not written; and what each role may not do.
 package it
 
 import (
@@ -65,6 +68,7 @@ type env struct {
 	genURL   string
 	natsURL  string
 	files    map[string][]byte // upload path -> bytes, served by the fake storage
+	media    map[string][]byte // folder/file -> a picture stored with an upload token
 	storage  *httptest.Server
 	vault    *vault.Vault
 	prompts  *prompt.Builder
@@ -92,7 +96,7 @@ func setup(t *testing.T) *env {
 	t.Cleanup(func() { admin.Close(context.Background()) })
 
 	// Roles are cluster-wide: tolerate them existing from an earlier run.
-	for _, r := range []string{"anon", "authenticated", "service_role", "notes_generator"} {
+	for _, r := range []string{"anon", "authenticated", "service_role", "notes_generator", "notes_billing"} {
 		_, _ = admin.Exec(ctx, fmt.Sprintf("drop owned by %s cascade", r))
 	}
 	stub, err := os.ReadFile(filepath.Join(repoRoot(), "tools/generator/internal/it/testdata/supabase_stub.sql"))
@@ -107,24 +111,45 @@ func setup(t *testing.T) *env {
 	}
 	_, err = admin.Exec(ctx, stubSQL)
 	must(t, err)
-	mig, err := os.ReadFile(filepath.Join(repoRoot(), "supabase/migrations/0036_notes_generator_outbox.sql"))
-	must(t, err)
-	_, err = admin.Exec(ctx, string(mig))
-	must(t, err)
+	for _, name := range []string{"0036_notes_generator_outbox", "0039_notes_billing", "0040_notes_generator_sheets_pictures"} {
+		mig, err := os.ReadFile(filepath.Join(repoRoot(), "supabase/migrations", name+".sql"))
+		must(t, err)
+		if _, err = admin.Exec(ctx, string(mig)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
 	_, err = admin.Exec(ctx, "alter role notes_generator with login password 'it'")
 	must(t, err)
 
 	g := *u
 	g.User = url.UserPassword("notes_generator", "it")
-	e := &env{t: t, admin: admin, genURL: g.String(), natsURL: natsURL, files: map[string][]byte{}}
+	e := &env{t: t, admin: admin, genURL: g.String(), natsURL: natsURL, files: map[string][]byte{}, media: map[string][]byte{}}
 
 	v, err := vault.New(secret)
 	must(t, err)
 	e.vault = v
-	e.prompts = prompt.New(filepath.Join(repoRoot(), "docs"))
+	e.prompts = prompt.New(filepath.Join(repoRoot(), "docs"), filepath.Join(repoRoot(), ".claude", "commands"))
 	must(t, e.prompts.Check())
 
 	e.storage = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			// A picture stored with an upload token signed for its path.
+			path := strings.TrimPrefix(r.URL.Path, "/storage/v1/object/upload/sign/notes-media/")
+			if r.URL.Query().Get("token") != tokenFor("media:"+path) {
+				http.Error(w, `{"statusCode":"403","error":"Unauthorized"}`, 400)
+				return
+			}
+			data, _ := io.ReadAll(r.Body)
+			e.bucketMu.Lock()
+			defer e.bucketMu.Unlock()
+			if _, ok := e.media[path]; ok {
+				http.Error(w, `{"statusCode":"409","error":"Duplicate","message":"The resource already exists"}`, 400)
+				return
+			}
+			e.media[path] = data
+			w.Write([]byte(`{"Key":"notes-media/` + path + `"}`))
+			return
+		}
 		path := strings.TrimPrefix(r.URL.Path, "/storage/v1/object/sign/notes-job-uploads/")
 		e.bucketMu.Lock()
 		data, ok := e.files[path]
@@ -138,6 +163,11 @@ func setup(t *testing.T) *env {
 	t.Cleanup(e.storage.Close)
 
 	e.exec(`insert into auth.users values ($1), ($2), ($3)`, ownerA, viewerB, editorC)
+	e.exec(`insert into public.profiles values ($1, 'a'), ($2, 'b'), ($3, 'c')`, ownerA, viewerB, editorC)
+	// Every job is charged to a plan (0039): the free one's three a month
+	// wouldn't last a test.
+	e.exec(`insert into public.notes_subscriptions (user_id, plan_id, status, current_period_end, source)
+	        values ($1, 'student', 'active', now() + interval '30 days', 'manual'), ($2, 'student', 'active', now() + interval '30 days', 'manual')`, ownerA, editorC)
 	e.exec(`insert into public.notes_folders (id, slug, name, owner_id) values ($1, 'Networks', 'Networks', $2)`, folderF, ownerA)
 	e.exec(`insert into public.notes_folder_members (folder_id, user_id, role) values ($1, $2, 'owner'), ($1, $3, 'viewer'), ($1, $4, 'editor')`,
 		folderF, ownerA, viewerB, editorC)
@@ -208,19 +238,29 @@ func (e *env) asReader(uid string, fn func(tx pgx.Tx) error) error {
 // file uploads a source for uid and files a VPS job for it, as the app does.
 func (e *env) file(uid, kind, name string, data []byte) string {
 	e.t.Helper()
+	return e.fileJob(uid, kind, map[string]any{"uploads": []map[string]string{e.upload(uid, name, data)}})
+}
+
+// upload puts a file in uid's upload folder and returns its params entry,
+// with the read token the app would sign.
+func (e *env) upload(uid, name string, data []byte) map[string]string {
 	path := fmt.Sprintf("%s/%s/%s", uid, newUUID(), name)
 	e.bucketMu.Lock()
 	e.files[path] = data
 	e.bucketMu.Unlock()
-	params, _ := json.Marshal(map[string]any{
-		"folder":  "Networks",
-		"uploads": []map[string]string{{"path": path, "name": name, "token": tokenFor(path)}},
-	})
+	return map[string]string{"path": path, "name": name, "token": tokenFor(path)}
+}
+
+// fileJob files a VPS job of kind into folder Networks with params, as uid.
+func (e *env) fileJob(uid, kind string, params map[string]any) string {
+	e.t.Helper()
+	params["folder"] = "Networks"
+	raw, _ := json.Marshal(params)
 	var id string
 	must(e.t, e.asReader(uid, func(tx pgx.Tx) error {
 		return tx.QueryRow(context.Background(),
 			`select public.notes_enqueue_job($1, $2, 'anthropic', 'claude-opus-5-5', $3::jsonb, 'vps')`,
-			folderF, kind, string(params)).Scan(&id)
+			folderF, kind, string(raw)).Scan(&id)
 	}))
 	return id
 }
@@ -234,12 +274,13 @@ func newUUID() string {
 }
 
 type jobRow struct {
-	Status string
-	Log    []string
-	Result map[string]string
-	State  map[string]any
-	TokOut int
-	Worker *string
+	Status  string
+	Log     []string
+	Result  map[string]string
+	State   map[string]any
+	TokOut  int
+	Worker  *string
+	AICalls int
 }
 
 func (e *env) job(id string) jobRow {
@@ -249,8 +290,8 @@ func (e *env) job(id string) jobRow {
 	var j jobRow
 	var result, state []byte
 	must(e.t, e.admin.QueryRow(context.Background(),
-		`select status, log, result, state, tokens_out, worker::text from public.notes_jobs where id = $1`, id).
-		Scan(&j.Status, &j.Log, &result, &state, &j.TokOut, &j.Worker))
+		`select status, log, result, state, tokens_out, worker::text, ai_calls from public.notes_jobs where id = $1`, id).
+		Scan(&j.Status, &j.Log, &result, &state, &j.TokOut, &j.Worker, &j.AICalls))
 	_ = json.Unmarshal(result, &j.Result)
 	_ = json.Unmarshal(state, &j.State)
 	return j
@@ -430,6 +471,12 @@ func permissions(t *testing.T, e *env, vpsJob string) {
 		`select public.notes_gen_outbox_sweep()`,
 		`select * from public.notes_job_outbox`,
 		`select public.notes_gen_save_doc('` + vpsJob + `', gen_random_uuid(), 'lesson', '09-x', 'x', 'x', 9, '<h1>x</h1>', '[]')`,
+		`select public.notes_gen_ai_call('` + vpsJob + `', gen_random_uuid())`,
+		`select * from public.notes_gen_doc('` + vpsJob + `', gen_random_uuid(), 'lesson', '01-routing-basics')`,
+		`select * from public.notes_gen_chapters('` + vpsJob + `', gen_random_uuid(), 1, 2)`,
+		`select public.notes_gen_save_pictures('` + vpsJob + `', gen_random_uuid(), '<h1>x</h1>', '[]', 1)`,
+		`select public.notes_gen_save_sheet('` + vpsJob + `', gen_random_uuid(), '01-x', 'x', 'x', 1, '<h2>1. x</h2>', '{}', null, '{}')`,
+		`select public.notes_job_ai_ceiling('lesson', '{}')`,
 	} {
 		err := e.asReader(ownerA, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, sql); return err })
 		denied("reader: "+sql, err)
@@ -455,7 +502,7 @@ func permissions(t *testing.T, e *env, vpsJob string) {
 		return nil
 	}))
 
-	// A viewer can't file a job; nobody can send another kind to the VPS.
+	// A viewer can't file a job; nobody can send a job to a runner that isn't one.
 	err := e.asReader(viewerB, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `select public.notes_enqueue_job($1, 'lesson', 'anthropic', 'm', '{}', 'vps')`, folderF)
 		return err
@@ -464,11 +511,11 @@ func permissions(t *testing.T, e *env, vpsJob string) {
 		t.Errorf("viewer filed a job: %v", err)
 	}
 	err = e.asReader(ownerA, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `select public.notes_enqueue_job($1, 'pictures', 'anthropic', 'm', '{}', 'vps')`, folderF)
+		_, err := tx.Exec(ctx, `select public.notes_enqueue_job($1, 'pictures', 'anthropic', 'm', '{}', 'cloud')`, folderF)
 		return err
 	})
 	if err == nil || !strings.Contains(err.Error(), "invalid job") {
-		t.Errorf("filed a pictures job for the VPS: %v", err)
+		t.Errorf("filed a job for an unknown runner: %v", err)
 	}
 
 	// The generator role reads and writes no table, and can't use the
@@ -485,14 +532,23 @@ func permissions(t *testing.T, e *env, vpsJob string) {
 		`select public.notes_cancel_job('` + vpsJob + `')`,
 		`select public.notes_gen_held('` + vpsJob + `', gen_random_uuid())`,
 		`select public.notes_gen_owner_can_write(j) from (select null::public.notes_jobs as j) s`,
+		`select public.notes_job_ai_ceiling('lesson', '{}')`,
+		`select public.notes_job_ai_call('` + vpsJob + `', gen_random_uuid())`,
 	} {
 		_, err := gen.Exec(ctx, sql)
 		denied("generator: "+sql, err)
 	}
 	// And a worker token it doesn't hold gets it nothing.
-	_, err = gen.Exec(ctx, `select * from public.notes_gen_key($1, gen_random_uuid())`, vpsJob)
-	if err == nil || !strings.Contains(err.Error(), "job not held") {
-		t.Errorf("notes_gen_key without the token: %v", err)
+	for _, sql := range []string{
+		`select * from public.notes_gen_key($1, gen_random_uuid())`,
+		`select public.notes_gen_ai_call($1, gen_random_uuid())`,
+		`select * from public.notes_gen_doc($1, gen_random_uuid(), 'lesson', '01-routing-basics')`,
+		`select public.notes_gen_save_sheet($1, gen_random_uuid(), '09-x', 'x', 'x', 9, '<h2>9. x</h2>', '{}', null, '{}')`,
+	} {
+		_, err = gen.Exec(ctx, sql, vpsJob)
+		if err == nil || !strings.Contains(err.Error(), "job not held") {
+			t.Errorf("%s without the token: %v", sql, err)
+		}
 	}
 }
 

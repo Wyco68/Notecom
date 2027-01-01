@@ -8,7 +8,8 @@
 // data layer like every other write (RLS decides whether it lands).
 
 import { listFolderDocs, loadDoc, resequenceFolder, saveDoc, saveMedia } from "@/lib/vault/store";
-import { reviewOf, type SheetMeta, type SheetSpec } from "@/lib/sheet/layout";
+import type { SheetMeta, SheetSpec } from "@/lib/sheet/layout";
+import { sheetMetaOf } from "@/lib/sheet/sections";
 import { slugify } from "@/lib/vault/slug";
 import { titleOf } from "./validate";
 import type { Picture } from "./runner";
@@ -95,12 +96,9 @@ export async function saveSheetVersion(
   spec: SheetSpec,
   update: (meta: SheetMeta) => SheetMeta
 ): Promise<SavedDoc> {
-  const fresh = (): SheetMeta => ({ spec, review: { reviewed: [], issues: {} }, checks: [], pending: [], messages: [] });
-
   if (docKey) {
     const current = await loadDoc(folder, docKey, "sheet");
-    const stored = (current.meta ?? {}) as Partial<SheetMeta>;
-    const meta: SheetMeta = { ...fresh(), ...stored, spec: stored.spec ?? spec, review: reviewOf(stored as SheetMeta) };
+    const meta = sheetMetaOf((current.meta ?? {}) as Partial<SheetMeta>, spec);
     const { sheets } = await listFolderDocs(folder);
     const entry = sheets.find((d) => d.id === docKey);
     if (!entry) throw new Error("cheatsheet not found");
@@ -127,6 +125,6 @@ export async function saveSheetVersion(
   const base = `${String(seq).padStart(2, "0")}-${slug}`;
   let id = base;
   for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-  await saveDoc({ folder, kind: "sheet", docKey: id, slug, title, seq, html, meta: update(fresh()) });
+  await saveDoc({ folder, kind: "sheet", docKey: id, slug, title, seq, html, meta: update(sheetMetaOf(null, spec)) });
   return { id, title };
 }

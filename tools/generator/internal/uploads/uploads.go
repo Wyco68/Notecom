@@ -1,12 +1,16 @@
 // Package uploads reads a job's upload from the private notes-job-uploads
-// bucket. The generator has no storage credential: when the app files a
-// VPS job it signs each upload's URL as the reader (storage RLS decides) and
-// the job carries the token. The URL is rebuilt here from the configured
-// project URL and the upload's own path — never taken from the job row — so
-// the token can only ever fetch the reader's own file from Supabase.
+// bucket, and stores the slide pictures a pictures job places in the private
+// notes-media bucket. The generator has no storage credential: when the app
+// files a VPS job it signs, as the reader, each upload's read URL and — for
+// a pictures job — an upload URL for each picture the run may place (storage
+// RLS decides both), and the job carries the tokens. Every URL is rebuilt
+// here from the configured project URL and a path checked here — never
+// taken from the job row — so a token can only ever reach the reader's own
+// file, or the content-named picture it was signed for, on Supabase.
 package uploads
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,14 +22,19 @@ import (
 	"time"
 )
 
-const bucket = "notes-job-uploads"
+const (
+	bucket      = "notes-job-uploads"
+	mediaBucket = "notes-media"
+)
 
 // MaxBytes matches the bucket's file size limit.
 const MaxBytes = 20 * 1024 * 1024
 
 var (
-	pathRE  = regexp.MustCompile(`^[0-9a-f-]{36}/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}$`)
-	tokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
+	pathRE      = regexp.MustCompile(`^[0-9a-f-]{36}/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}$`)
+	tokenRE     = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
+	folderRE    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	MediaFileRE = regexp.MustCompile(`^[0-9a-f]{64}\.(png|jpg|gif|webp)$`)
 )
 
 // Upload is one entry of a job's params.uploads.
@@ -39,6 +48,20 @@ type Upload struct {
 type Gone struct{ Name string }
 
 func (g *Gone) Error() string { return fmt.Sprintf("the upload %q is gone — start again", g.Name) }
+
+// MediaToken is one entry of a pictures job's params.media: an upload token
+// for the picture named File in the job's folder.
+type MediaToken struct {
+	File  string `json:"file"`
+	Token string `json:"token"`
+}
+
+// Refused is what the reader is told when a picture can't be stored.
+type Refused struct{}
+
+func (Refused) Error() string {
+	return "the pictures couldn't be stored — their upload links last two hours; start again"
+}
 
 // OwnPath reports whether path is one file in owner's own folder.
 func OwnPath(owner, path string) bool {
@@ -98,4 +121,42 @@ func (r *Reader) Read(ctx context.Context, owner string, u Upload) ([]byte, erro
 		return nil, fmt.Errorf("upload %q is over the bucket limit", u.Name)
 	}
 	return data, nil
+}
+
+// PutMedia stores a picture as folder/file with the upload token the app
+// signed for exactly that path. A picture already there is the same picture
+// (the name is its hash), so "already exists" is success.
+func (r *Reader) PutMedia(ctx context.Context, folder, file, token string, data []byte, mime string) error {
+	if !folderRE.MatchString(folder) || !MediaFileRE.MatchString(file) || !ValidToken(token) {
+		return Refused{}
+	}
+	endpoint := r.base + "/storage/v1/object/upload/sign/" + mediaBucket + "/" + folder + "/" + file + "?token=" + url.QueryEscape(token)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", mime)
+	req.Header.Set("Cache-Control", "max-age=3600")
+	req.Header.Set("x-upsert", "false")
+	res, err := r.client.Do(req)
+	if err != nil {
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
+		}
+		return fmt.Errorf("storing picture %s: %v", file, err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	switch {
+	case res.StatusCode == http.StatusOK:
+		return nil
+	case res.StatusCode == http.StatusConflict,
+		res.StatusCode == http.StatusBadRequest && (bytes.Contains(body, []byte("Duplicate")) || bytes.Contains(body, []byte("already exists"))):
+		return nil
+	case res.StatusCode >= 500:
+		return fmt.Errorf("storing picture %s: status %d", file, res.StatusCode)
+	}
+	// Expired, or never signed for this path: the same answer.
+	return Refused{}
 }

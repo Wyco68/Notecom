@@ -12,16 +12,13 @@ export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
  *  VPS (tools/generator), which consumes the outbox through JetStream. */
 export type JobRunner = "web" | "vps";
 
-/** Kinds the generator on the VPS can write (migration 0036). */
-const VPS_KINDS: ReadonlySet<JobKind> = new Set(["lesson", "quiz"]);
-
 /**
- * Where a new job of `kind` runs: on the VPS when this server is set up to
- * send jobs there (GENERATOR_RUNNER=vps) and the generator writes that kind;
- * otherwise in this app, as before.
+ * Where a new job runs: on the VPS when this server is set up to send jobs
+ * there (GENERATOR_RUNNER=vps) — the generator writes every kind (migrations
+ * 0036 and 0040) — otherwise in this app, as before.
  */
-export function runnerFor(kind: JobKind): JobRunner {
-  return process.env.GENERATOR_RUNNER === "vps" && VPS_KINDS.has(kind) ? "vps" : "web";
+export function runnerFor(): JobRunner {
+  return process.env.GENERATOR_RUNNER === "vps" ? "vps" : "web";
 }
 
 export interface JobRow {

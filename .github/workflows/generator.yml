@@ -15,8 +15,17 @@ on:
       - "docs/html-output-contract.md"
       - "docs/lesson-template.md"
       - "docs/quiz-guidelines.md"
+      - "docs/cheatsheet-guidelines.md"
+      - ".claude/commands/lect.md"
+      - ".claude/commands/sheet.md"
       - "lib/generate/validate.ts"
+      - "lib/generate/place.ts"
+      - "lib/generate/media.ts"
+      - "lib/generate/template.ts"
       - "lib/search/chunker.ts"
+      - "lib/sheet/layout.ts"
+      - "lib/sheet/sources.ts"
+      - "lib/sheet/sections.ts"
       - "lib/vault/slug.ts"
       - "lib/vault/media-src.ts"
       - ".github/workflows/generator.yml"
@@ -25,8 +34,21 @@ on:
     paths:
       - "tools/generator/**"
       - "supabase/migrations/**"
+      - "docs/teaching-guidelines.md"
+      - "docs/html-output-contract.md"
+      - "docs/lesson-template.md"
+      - "docs/quiz-guidelines.md"
+      - "docs/cheatsheet-guidelines.md"
+      - ".claude/commands/lect.md"
+      - ".claude/commands/sheet.md"
       - "lib/generate/validate.ts"
+      - "lib/generate/place.ts"
+      - "lib/generate/media.ts"
+      - "lib/generate/template.ts"
       - "lib/search/chunker.ts"
+      - "lib/sheet/layout.ts"
+      - "lib/sheet/sources.ts"
+      - "lib/sheet/sections.ts"
       - "lib/vault/slug.ts"
       - "lib/vault/media-src.ts"
       - ".github/workflows/generator.yml"
@@ -53,8 +75,9 @@ jobs:
         with:
           node-version: 24
 
-      # The Go contract checker and chunker must agree with the app's
-      # TypeScript: regenerate the fixtures from it and fail on any change.
+      # The Go ports (contract checks, chunker, sheet steps, placements,
+      # picture extraction, prompts) must agree with the app's TypeScript:
+      # regenerate the fixtures from it and fail on any change.
       - name: Parity fixtures are current
         run: |
           node testdata/parity.mjs

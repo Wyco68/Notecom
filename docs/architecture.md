@@ -110,10 +110,12 @@ a number of generations a month. A Claude Pro/Max subscription can't be that
 key: Anthropic's terms keep a subscription to its holder's own use, so paid
 generation for other people runs on the API.
 
-- **The key** (`lib/billing/house.ts`): `ANTHROPIC_API_KEY` on the app server
-  (slide pictures and cheatsheets, still worked here) and on the VPS generator
-  (lessons and quizzes). `GENERATION_MODEL` on the app server picks the model
-  for both — the generator uses the model the app writes on the job row.
+- **The key** (`lib/billing/house.ts`): `ANTHROPIC_API_KEY` on the VPS
+  generator, which works every job when the app has `GENERATOR_RUNNER=vps`
+  (migration 0040) — the app server then needs no key. Without that flag the
+  app works jobs itself and needs the key too. `GENERATION_MODEL` on the app
+  server picks the model either way — the generator uses the model the app
+  writes on the job row.
 - **The allowance** (`notes_plans`, `notes_subscriptions`, `notes_usage`):
   everyone without a live plan is on `free`. `notes_enqueue_job` charges every
   job in the transaction that files it and refuses one over the allowance
@@ -121,10 +123,13 @@ generation for other people runs on the API.
   five chapters. A job that ended in error or was stopped without saving is
   not counted; deleting a job does not give its charge back. Plans and
   allowances are rows — change them with an `UPDATE`.
-- **The web worker's ceiling.** A web job is worked as its reader (below), so
+- **A ceiling on AI calls.** A web job is worked as its reader (below), so
   the reader can also write its progress. `notes_jobs.ai_calls`, counted by
   `notes_job_ai_call` before every call, is the one thing about a job they
-  can't reset: 8 calls, plus 4 per chapter for a cheatsheet.
+  can't reset: 8 calls, plus 4 per chapter for a cheatsheet's writing or
+  review (`notes_job_ai_ceiling`). The generator counts its calls against the
+  same ceiling (`notes_gen_ai_call`, 0040), which bounds what one paid job
+  can cost on the owner's key whoever works it.
 - **Paying.** Stripe Checkout and the Billing Portal over Stripe's REST API
   (`lib/billing/stripe.ts`, no SDK). Stripe's webhook
   (`/api/billing/webhook`, outside the sign-in gate, trusted only after its
@@ -241,12 +246,14 @@ the Go generator (below, "The generator on the VPS").
 
 ### The generator on the VPS (2026-11)
 
-Lessons and quizzes can be written by `tools/generator`, a Go service on the
-Azure VPS the project already runs (`carpart`, beside its other apps), instead
-of by the app's own requests. Set `GENERATOR_RUNNER=vps` on the app and new
-lesson and quiz jobs go there (`runnerFor` in `lib/jobs/queue.ts`); without it
-nothing changes. Pictures and cheatsheet steps stay on the app's worker until
-they are ported.
+Every job — lessons, quizzes, slide pictures and the three cheatsheet steps —
+can be written by `tools/generator`, a Go service on the Azure VPS the
+project already runs (`carpart`, beside its other apps), instead of by the
+app's own requests. Set `GENERATOR_RUNNER=vps` on the app and new jobs go
+there (`runnerFor` in `lib/jobs/queue.ts`); without it nothing changes.
+Lessons and quizzes went first (0036); pictures and cheatsheets followed
+(0040), so with the flag set all paid generation runs on the VPS on the
+owner's key and Vercel holds none.
 
 - **Transactional outbox → JetStream.** `notes_enqueue_job` (migration 0036)
   writes the job and a `filed` row in `notes_job_outbox` in one transaction
@@ -270,27 +277,50 @@ they are ported.
   It never pauses for a deadline; on shutdown it saves the reply so far and
   hands the job back (`queued`, with a new outbox message). The page does not
   ask the app to continue a VPS job.
-- **Same contract, checked twice over.** `internal/contract` and
-  `internal/search` port `lib/generate/validate.ts` (lessons and quizzes) and
-  `lib/search/chunker.ts`; `tools/generator/testdata/parity.mjs` runs the
-  TypeScript over shared fixtures and CI fails if the Go output differs. The
-  system prompt is built from the same docs, copied into the image.
+- **Same contract, checked twice over.** The generator's packages port the
+  app's checks and steps: `internal/contract` (`lib/generate/validate.ts`,
+  lessons, quizzes and sheets), `internal/search` (`lib/search/chunker.ts`),
+  `internal/sheet` (`lib/sheet/sources.ts` and `lib/sheet/sections.ts`: a
+  sheet's sections, checks, source files, prompts and meta changes),
+  `internal/place` (`lib/generate/place.ts`) and `internal/media` (the deck
+  half of `lib/generate/media.ts`). `tools/generator/testdata/parity.mjs`
+  runs the TypeScript over shared fixtures — the system prompts included, by
+  hash — and CI fails if the Go output differs. The prompts are built from
+  the same docs and command files, copied into the image. The web worker and
+  the CLI's `/sheet` loop share `lib/sheet/sections.ts` too, so all three
+  agree.
 - **The generator's own database role, not a service key.** It connects as
   `notes_generator`, which owns nothing, reads and writes no table and
   bypasses no RLS: it may only call the `notes_gen_*` functions, each of which
   acts on one job the caller holds (worker token and live lease) — its row
-  and its folder. Saving re-checks,
+  and its folder. Every read and save re-checks,
   as the owner and with the same `notes_can_write_folder` RLS uses, that the
   owner may still write there; the document, its search chunks and the job's
   result are written in one transaction, so a worker that dies after the save
-  finds the result instead of saving twice. Naming stays in the generator.
-- **Key and uploads.** The generator holds the owner's `ANTHROPIC_API_KEY`
-  and runs every job on it (without it, it falls back to the pre-0039 model:
-  `AI_KEYS_SECRET` and each reader's saved key). It has no storage credential: the app
-  signs each upload's read URL as the reader when it files the job, and the
-  generator rebuilds the URL from `SUPABASE_URL` and the upload's own path,
-  using only the token. The reader's poll that sees a VPS job end removes its
-  uploads.
+  finds the result instead of saving twice. A cheatsheet step reads its
+  chapters and added documents through `notes_gen_chapters` and
+  `notes_gen_doc`, and saves the sheet with the job's state in one
+  transaction (`notes_gen_save_sheet`); a lesson's pictures are saved with
+  its new chunks (`notes_gen_save_pictures`). Both save only the version they
+  read: when the reader changed the document meanwhile the save is refused,
+  and a sheet step reads it again and applies its change to what is stored.
+  Naming stays in the generator.
+- **Key, uploads and pictures.** The generator holds the owner's
+  `ANTHROPIC_API_KEY` and runs every job on it (without it, it falls back to
+  the pre-0039 model: `AI_KEYS_SECRET` and each reader's saved key). It has
+  no storage credential: the app signs each upload's read URL as the reader
+  when it files the job, and the generator rebuilds the URL from
+  `SUPABASE_URL` and the upload's own path, using only the token. A pictures
+  job needs to write as well: when it is filed the app pulls the candidate
+  pictures out of the deck (as its own worker did), and signs, as the reader,
+  an upload token for each one's content-named path in `notes-media`
+  (`signMediaUploads`; the bucket's policies decide, and a token lasts two
+  hours). The generator pulls the same pictures out itself, offers the model
+  only those with a token, and stores the ones it places with them — a
+  picture can only land at the path its own hash names, in a folder the
+  reader may write. The image has no LibreOffice or poppler, like Vercel, so
+  vector diagrams and a PDF's pictures aren't offered there. The reader's
+  poll that sees a VPS job end removes its uploads.
 - **On the box.** Two containers on their own network, nothing published:
   `nats` (JetStream on disk, token auth) and `generator` (read-only, no
   capabilities, memory-capped). The image is built in CI and pulled; see

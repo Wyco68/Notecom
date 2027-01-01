@@ -8,15 +8,16 @@ import { mkdir, readFile, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
 import { checkLesson } from "@/lib/generate/validate";
-import { parsePlacements, placePictures } from "@/lib/generate/place";
+import { parsePlacements, pictureLine, PICTURES_ASK, placementsFix, placePictures } from "@/lib/generate/place";
 import { savePictures } from "@/lib/generate/save";
 import { picturesSystemPrompt } from "@/lib/generate/template";
 import { extractSlideImages, IMAGE_EXT, type SlideImage } from "@/lib/generate/media";
-import { blockPerLine, type Picture } from "@/lib/generate/runner";
+import type { Picture } from "@/lib/generate/runner";
+import { blockPerLine } from "@/lib/sheet/sections";
 import { sourceParts } from "@/lib/ai/source";
 import type { Part } from "@/lib/ai/core";
-import { loadDoc } from "@/lib/vault/store";
-import { readUpload, type Upload } from "../queue";
+import { loadDoc, signMediaUploads } from "@/lib/vault/store";
+import { JobFailure, readUpload, type Upload } from "../queue";
 import { converse, fileBlock } from "../converse";
 import type { JobContext } from "../context";
 
@@ -80,15 +81,10 @@ export async function picturesStep(ctx: JobContext): Promise<void> {
         ...(slides?.parts.filter((p) => p.kind !== "image") ?? []),
       ];
       for (const img of images) {
-        parts.push({ kind: "text", text: `Picture ${img.name} (slide ${img.slide}, ${img.width}×${img.height})` });
+        parts.push({ kind: "text", text: pictureLine(img) });
         parts.push({ kind: "image", data: img.data.toString("base64"), mime: img.mime });
       }
-      parts.push({
-        kind: "text",
-        text:
-          "Picture mode: add the slide pictures that teach to the saved lesson in lesson.html — do not rewrite it. " +
-          "Follow the /lect command's Picture mode and its slide-picture rules exactly. Reply with only the JSON array of placements.",
-      });
+      parts.push({ kind: "text", text: PICTURES_ASK });
       return parts;
     },
     check: (reply) => {
@@ -101,9 +97,7 @@ export async function picturesStep(ctx: JobContext): Promise<void> {
       placed = html;
       return { ok: parsed.length };
     },
-    fix: (problems) =>
-      `The app couldn't apply those placements: ${problems.slice(0, 10).map((p) => p.slice(0, 200)).join("; ")}. ` +
-      `Fix exactly these and reply with only the complete corrected JSON array of placements.`,
+    fix: placementsFix,
   });
 
   if (outcome.kind === "retry") {
@@ -131,4 +125,21 @@ export async function picturesStep(ctx: JobContext): Promise<void> {
   }
   const saved = await savePictures(folder, docKey, placed, used);
   ctx.done(saved, `Placed ${used.size} picture(s) in "${saved.title}".`);
+}
+
+/**
+ * For a pictures job on the VPS: an upload token, signed here as the reader,
+ * for every picture the run may be offered. The generator has no storage
+ * credential; it pulls the same pictures out of the deck itself and stores
+ * the ones it places with these, at the content-named path each was signed
+ * for. Only the pictures the lesson doesn't already show are signed.
+ */
+export async function pictureUploads(folder: string, folderId: string, docKey: string, upload: Upload) {
+  const lesson = await loadDoc(folder, docKey, "lesson");
+  const { images } = await offeredPictures(upload, lesson.html);
+  try {
+    return await signMediaUploads(folderId, images.map((img) => ({ data: img.data, ext: IMAGE_EXT[img.mime] })));
+  } catch {
+    throw new JobFailure("the slide pictures couldn't be prepared — try again");
+  }
 }
