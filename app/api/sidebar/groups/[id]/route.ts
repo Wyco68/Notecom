@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { deleteGroup, renameGroup } from "@/lib/vault/sidebar";
+import { deleteGroup, updateGroup } from "@/lib/vault/sidebar";
 import { isResponse, readJSON, requireUser } from "../../../collab/route-helpers";
 import { sidebarError } from "../../helpers";
 
@@ -13,7 +13,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   const body = await readJSON(req);
   if (isResponse(body)) return body;
   try {
-    await renameGroup(id, body?.name);
+    await updateGroup(id, { name: body?.name, hidden: body?.hidden });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return sidebarError(err);

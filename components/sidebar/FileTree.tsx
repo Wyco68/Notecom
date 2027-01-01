@@ -10,12 +10,14 @@ import ConfirmModal from "../modals/ConfirmModal";
 import RenameModal from "../modals/RenameModal";
 import OrganizeFolderModal from "../modals/OrganizeFolderModal";
 import EditIcon from "../icons/EditIcon";
+import EyeIcon from "../icons/EyeIcon";
+import EyeOffIcon from "../icons/EyeOffIcon";
 import TrashIcon from "../icons/TrashIcon";
 import { useToast } from "../toast/ToastProvider";
 
 // The folder list, arranged the way this reader keeps it (lib/vault/sidebar.ts):
 // their groups first, then the folders in no group, then Hidden — closed by
-// default, so a hidden folder is out of the way but never out of reach. With
+// default, so a hidden folder or group is out of the way but never out of reach. With
 // no groups and nothing hidden it is the plain list it always was.
 
 const NO_PREFS: SidebarPrefs = { groups: [], folders: {} };
@@ -134,8 +136,36 @@ export default function FileTree({
     }
   }
 
+  async function setGroupHidden(group: SidebarGroup, hidden: boolean) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/sidebar/groups/${group.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hidden }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "couldn't change the group");
+      toast.success(hidden ? `"${group.name}" is now under Hidden.` : `"${group.name}" is back in the sidebar.`);
+      onSidebarChanged();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const groupActions = (group: SidebarGroup) => (
     <>
+      <button
+        onClick={() => setGroupHidden(group, !group.hidden)}
+        disabled={busy}
+        title={group.hidden ? "Show group" : "Hide group"}
+        aria-label={`${group.hidden ? "Show" : "Hide"} group ${group.name}`}
+        className="ui-icon-btn ui-reveal mr-1 h-5 w-5"
+      >
+        {group.hidden ? <EyeIcon className="h-3.5 w-3.5" /> : <EyeOffIcon className="h-3.5 w-3.5" />}
+      </button>
       <button
         onClick={() => setRenaming(group)}
         title="Rename group"
@@ -155,19 +185,26 @@ export default function FileTree({
     </>
   );
 
+  const groupSection = (group: SidebarGroup) => {
+    const list = grouped.get(group.id) ?? [];
+    return (
+      <FolderGroup key={group.id} id={group.id} label={group.name} count={list.length} actions={groupActions(group)}>
+        {list.length ? list.map(node) : <p className="py-1 pl-7 text-xs text-muted">No folders in this group.</p>}
+      </FolderGroup>
+    );
+  };
+
+  const shownGroups = prefs.groups.filter((g) => !g.hidden);
+  const hiddenGroups = prefs.groups.filter((g) => g.hidden);
+  const hiddenCount = hiddenGroups.reduce((n, g) => n + (grouped.get(g.id)?.length ?? 0), hidden.length);
+
   return (
     <div>
-      {prefs.groups.map((group) => {
-        const list = grouped.get(group.id) ?? [];
-        return (
-          <FolderGroup key={group.id} id={group.id} label={group.name} count={list.length} actions={groupActions(group)}>
-            {list.length ? list.map(node) : <p className="py-1 pl-7 text-xs text-muted">No folders in this group.</p>}
-          </FolderGroup>
-        );
-      })}
-      {loose.map((folder, i) => node(folder, i + prefs.groups.length))}
-      {hidden.length > 0 && (
-        <FolderGroup id="hidden" label="Hidden" count={hidden.length} defaultOpen={false}>
+      {shownGroups.map(groupSection)}
+      {loose.map((folder, i) => node(folder, i + shownGroups.length))}
+      {(hidden.length > 0 || hiddenGroups.length > 0) && (
+        <FolderGroup id="hidden" label="Hidden" count={hiddenCount} defaultOpen={false}>
+          {hiddenGroups.length > 0 && <div className="pl-3">{hiddenGroups.map(groupSection)}</div>}
           {hidden.map(node)}
         </FolderGroup>
       )}
